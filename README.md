@@ -20,7 +20,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 
 *The island and sea life in the screenshots are from [Aquatic Animal Models](https://rkuhlf-assets.itch.io/aquatic-animal-models) by Riley and are not included.*
 
-Gerstner waves, clear water, calm zones near the coast, floating objects with foam wakes, underwater light shafts, caustics and drifting specks. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
+Gerstner waves, clear water, calm zones near the coast, floating objects with foam wakes, underwater light shafts, caustics and floating specks. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
 
 ## How to use
 

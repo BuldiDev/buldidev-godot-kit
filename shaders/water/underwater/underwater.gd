@@ -3,8 +3,8 @@ class_name Underwater
 extends Node
 ## Underwater look for OceanWater (BuldiDev - CC BY 4.0 - github.com/BuldiDev/buldidev-godot-kit).
 ## When the active camera goes below the surface it gets a blue environment (distance fog,
-## volumetric fog), light shafts come down from the surface around it, specks of debris and
-## glowing motes drift in the water and the screen edges darken. The deeper the camera, the
+## volumetric fog), light shafts come down from the surface around it, small specks float
+## in the water and the screen edges darken. The deeper the camera, the
 ## darker and bluer the water, and the sunlight turns blue. Back above, everything goes back.
 ## It works in the editor too: move the editor camera below the surface. Before the scene is
 ## saved everything it changed (sun color, positions, the water's underside color) is put back,
@@ -29,8 +29,8 @@ extends Node
 @export var depth_range: float = 25.0
 
 @onready var shafts: FogVolume = $LightShafts
-@onready var motes: GPUParticles3D = $Motes
 @onready var vignette: MeshInstance3D = $Vignette
+@onready var specks: GPUParticles3D = $Specks
 
 var _camera: Camera3D
 var _ambient: float
@@ -67,8 +67,8 @@ func _process(_delta: float) -> void:
 	var under := camera != null and water != null \
 			and camera.global_position.y < water.get_height(camera.global_position) - margin
 	shafts.visible = under
-	motes.visible = under
 	vignette.visible = under
+	specks.visible = under
 	if camera:
 		camera.environment = _env if under else null
 	_tint_sun(under)
@@ -76,7 +76,7 @@ func _process(_delta: float) -> void:
 		return
 	var p := camera.global_position
 	shafts.global_position = Vector3(p.x, water.global_position.y + shafts_depth, p.z)
-	motes.global_position = p
+	specks.global_position = p
 	# deeper = darker and bluer, for the fog, the background and the surface seen from below
 	var k := clampf((water.global_position.y - p.y) / depth_range, 0.0, 1.0)
 	var color := shallow_color.lerp(deep_color, k)
@@ -122,7 +122,7 @@ func _put_back() -> void:
 	if _underside_color != null and water and water.surface:
 		(water.surface.material_override as ShaderMaterial).set_shader_parameter("underside_deep_color", _underside_color)
 		_underside_color = null
-	for part: Node3D in [shafts, motes, vignette]:
+	for part: Node3D in [shafts, specks, vignette]:
 		if part:
 			part.visible = false
 			part.transform = Transform3D.IDENTITY

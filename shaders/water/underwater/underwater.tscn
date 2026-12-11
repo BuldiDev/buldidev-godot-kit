@@ -4,34 +4,32 @@
 [ext_resource type="Environment" path="res://shaders/water/underwater/underwater_environment.tres" id="2_env"]
 [ext_resource type="Shader" path="res://shaders/water/underwater/light_shafts.gdshader" id="3_shader"]
 [ext_resource type="Shader" path="res://shaders/water/underwater/vignette.gdshader" id="4_vignette"]
-[ext_resource type="Shader" path="res://shaders/water/underwater/mote.gdshader" id="6_mote"]
+[ext_resource type="Shader" path="res://shaders/water/underwater/speck.gdshader" id="5_speck"]
 
 [sub_resource type="ShaderMaterial" id="ShaftsMaterial"]
 shader = ExtResource("3_shader")
 
-[sub_resource type="ParticleProcessMaterial" id="MoteProcess"]
+[sub_resource type="ParticleProcessMaterial" id="SpeckProcess"]
 emission_shape = 3
-emission_box_extents = Vector3(15, 8, 15)
+emission_box_extents = Vector3(14, 7, 14)
 direction = Vector3(0, 1, 0)
 spread = 180.0
 initial_velocity_min = 0.02
-initial_velocity_max = 0.12
+initial_velocity_max = 0.1
 gravity = Vector3(0, -0.01, 0)
-scale_min = 0.4
-scale_max = 3.0
+scale_min = 0.5
+scale_max = 1.5
 turbulence_enabled = true
-turbulence_noise_strength = 0.3
+turbulence_noise_strength = 0.2
 turbulence_noise_scale = 4.0
-turbulence_influence_min = 0.02
-turbulence_influence_max = 0.06
 
-[sub_resource type="ShaderMaterial" id="MoteMaterial"]
+[sub_resource type="ShaderMaterial" id="SpeckMaterial"]
 render_priority = 1
-shader = ExtResource("6_mote")
+shader = ExtResource("5_speck")
 
-[sub_resource type="QuadMesh" id="MoteMesh"]
-material = SubResource("MoteMaterial")
-size = Vector2(0.13, 0.13)
+[sub_resource type="QuadMesh" id="SpeckMesh"]
+material = SubResource("SpeckMaterial")
+size = Vector2(0.05, 0.05)
 
 [sub_resource type="ShaderMaterial" id="VignetteMaterial"]
 render_priority = 100
@@ -50,15 +48,15 @@ visible = false
 size = Vector3(120, 40, 120)
 material = SubResource("ShaftsMaterial")
 
-[node name="Motes" type="GPUParticles3D" parent="."]
+[node name="Specks" type="GPUParticles3D" parent="."]
 visible = false
-amount = 900
-lifetime = 10.0
-preprocess = 10.0
+amount = 1500
+lifetime = 12.0
+preprocess = 12.0
 local_coords = false
-visibility_aabb = AABB(-16, -9, -16, 32, 18, 32)
-process_material = SubResource("MoteProcess")
-draw_pass_1 = SubResource("MoteMesh")
+visibility_aabb = AABB(-15, -8, -15, 30, 16, 30)
+process_material = SubResource("SpeckProcess")
+draw_pass_1 = SubResource("SpeckMesh")
 
 [node name="Vignette" type="MeshInstance3D" parent="."]
 visible = false

@@ -1,6 +1,6 @@
 # Water
 
-Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and an underwater look with light shafts, caustics and drifting specks. From the game I'm working on.
+Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and an underwater look with light shafts, caustics and floating specks. From the game I'm working on.
 
 ![Water demo](screenshot.jpg)
 
@@ -92,7 +92,7 @@ Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, a
 - **Light shafts**: volumetric fog columns leaning along the sun. They come in brighter and darker patches, flicker, and get weaker with a low or dim sun.
 - **Depth color**: deep blue fog that swallows things in the distance and glows towards the sun. The deeper the camera, the darker the fog, the background and the surface seen from below.
 - **Blue sunlight**: while the camera is below, the sun's color is multiplied by `light_tint` (water soaks up red first); back above it goes back.
-- **Specks**: debris and plankton drifting in the water: small ragged white bits that turn and glint, and soft round glows like light caught out of focus (`mote.gdshader`).
+- **Specks**: small light cyan bits floating in the water, a few dark ones and a few bigger faint ones out of focus. They are blended normally, so the fog fades them with the distance (`speck.gdshader`).
 - **Vignette**: darker screen edges.
 
 It works in the editor too: move the editor camera below the surface. Before the scene is saved it puts back everything it changed, so nothing ends up in the scene file. It uses a copy of `environment`, never the resource itself.
