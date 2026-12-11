@@ -88,6 +88,9 @@ uniform float crest_foam_end : hint_range(0.0, 1.0) = 0.6;
 uniform float contact_foam_size = 0.35;
 // Thin white line where the water meets the beach (m of water depth)
 uniform float shore_wash_depth = 0.12;
+// Wide broken band along the shore, over water shallower than this (m); 0 = off.
+// It reaches further when a crest passes and pulls back in the troughs.
+uniform float shore_foam_depth = 1.2;
 
 group_uniforms Underside;
 // Surface seen from below: inside Snell's window (a ~48° cone above the camera) you see the
@@ -186,6 +189,8 @@ const float foam_edge_scale = 0.3;
 const float foam_edge_wobble = 1.0;
 // How much the contact line grows when a crest passes an object
 const float contact_foam_rise = 1.5;
+// how much the shore band widens per meter of crest passing (and narrows in a trough)
+const float shore_foam_breath = 1.5;
 // Darkening with the distance: starts and ends (m)
 const float dark_near = 70.0;
 const float dark_far = 300.0;
@@ -505,6 +510,15 @@ void fragment() {
 		// thin line where the water touches the beach
 		float wash = 1.0 - smoothstep(shore_wash_depth * 0.6, shore_wash_depth, vertical_depth);
 		float foam = max(foam_pattern(crest, pattern), wash);
+		// wide band along the shore: solid near the beach, breaking up into patches outwards
+		float reach = shore_foam_depth * max(1.0 + rise * shore_foam_breath, 0.3);
+		// only over a floor that lies flat-ish (a beach), not on the steep sides of floating
+		// objects or rocks, which already get the contact line
+		vec3 floor_n = normalize(cross(dFdx(world_floor), dFdy(world_floor)));
+		float flat_floor = smoothstep(0.35, 0.7, abs(floor_n.y));
+		float band = (1.0 - smoothstep(0.0, max(reach, 1e-3), vertical_depth + (edge_noise - 0.5) * reach * 0.5))
+				* step(0.001, shore_foam_depth) * flat_floor;
+		foam = max(foam, foam_pattern(band, pattern));
 		// contact foam, with the edge wobbled by the pattern
 		float contact = contact_foam_size * (1.0 + max(rise, 0.0) * contact_foam_rise);
 		float edge_foam = 1.0 - step(contact, water_depth + (edge_noise - 0.5) * foam_edge_wobble);

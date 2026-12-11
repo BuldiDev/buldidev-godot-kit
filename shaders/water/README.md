@@ -48,7 +48,7 @@ Works with Forward+, Mobile and Compatibility. The underwater light shafts need 
 
 - **Color**: the depth buffer tells how much water the camera looks through. Shallow is turquoise, deep is blue, with soft blotches so the open sea isn't one flat color.
 - **Clear water**: the floor shows through for several meters, bent a little by the ripples and tinted more and more with the water color as it gets deeper.
-- **Foam**: on steep crests, a line along the beach, around objects touching the water and in the wakes of moving objects.
+- **Foam**: on steep crests, a wide broken band along the shore that reaches further when a crest passes, around objects touching the water and in the wakes of moving objects.
 - **Light**: crest glow toward the sun, sky reflection, sharp sun glint, sparkles from a scrolling normal map.
 - **From below**: rippled surface, the world above bent inside Snell's window, the water mirrored outside it, crest foam and wakes as pale patches.
 
@@ -156,7 +156,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | Transparency | How far you see the floor (`depth_fade_distance`), its tint and how much the water covers it in the shallows. |
 | Light | Wave shading, light through the crests, sky reflection, sun glint (smaller `sun_glint_size` = glossier), sparkles. |
 | Ripples | Wind direction and the small scrolling ripples. |
-| Foam | Color, pattern, foam on crests, line around objects, line on the beach. Wakes use the same pattern. |
+| Foam | Color, pattern, foam on crests, line around objects, line on the beach, band along the shore (`shore_foam_depth`, 0 = off). Wakes use the same pattern. |
 | Underside | The surface seen from below, and how much foam shows through it (`underside_foam`). |
 | Set_by_OceanWater | Written by the script every frame: leave it. |
 
