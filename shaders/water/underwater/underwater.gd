@@ -30,7 +30,8 @@ extends Node
 
 @onready var shafts: FogVolume = $LightShafts
 @onready var vignette: MeshInstance3D = $Vignette
-@onready var specks: GPUParticles3D = $Specks
+## Optional: a scene made before the specks existed simply has none.
+@onready var specks := get_node_or_null(^"Specks") as GPUParticles3D
 
 var _camera: Camera3D
 var _ambient: float
@@ -68,7 +69,8 @@ func _process(_delta: float) -> void:
 			and camera.global_position.y < water.get_height(camera.global_position) - margin
 	shafts.visible = under
 	vignette.visible = under
-	specks.visible = under
+	if specks:
+		specks.visible = under
 	if camera:
 		camera.environment = _env if under else null
 	_tint_sun(under)
@@ -76,7 +78,8 @@ func _process(_delta: float) -> void:
 		return
 	var p := camera.global_position
 	shafts.global_position = Vector3(p.x, water.global_position.y + shafts_depth, p.z)
-	specks.global_position = p
+	if specks:
+		specks.global_position = p
 	# deeper = darker and bluer, for the fog, the background and the surface seen from below
 	var k := clampf((water.global_position.y - p.y) / depth_range, 0.0, 1.0)
 	var color := shallow_color.lerp(deep_color, k)

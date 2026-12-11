@@ -12,9 +12,13 @@ uniform vec3 light_color : source_color = vec3(0.62, 0.95, 1.0);
 uniform vec3 dark_color : source_color = vec3(0.02, 0.08, 0.14);
 uniform float dark_share : hint_range(0.0, 1.0) = 0.12;
 uniform float blur_share : hint_range(0.0, 1.0) = 0.1;
+// Smallest size, in meters per meter of distance. Far away a speck would be smaller than a
+// pixel and flicker as it moves: past that it is drawn this big and more see-through instead.
+uniform float min_angle = 0.005;
 
 varying float life;
 varying float seed;
+varying float px_fade;
 
 float hash(float n) {
 	return fract(sin(n * 12.9898) * 43758.5453);
@@ -35,6 +39,12 @@ void vertex() {
 	if (hash(seed + 7.0) < blur_share) {
 		VERTEX *= 3.0;
 	}
+	// never smaller than min_angle as seen from the camera
+	float dist = length((MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+	float size = 2.0 * abs(VERTEX.x) * length(MODEL_MATRIX[0].xyz);
+	float grow = max(min_angle * dist / max(size, 0.0001), 1.0);
+	VERTEX *= grow;
+	px_fade = 1.0 / (grow * grow);
 }
 
 void fragment() {
@@ -60,5 +70,5 @@ void fragment() {
 		}
 	}
 	ALBEDO = col;
-	ALPHA = alpha * in_out;
+	ALPHA = alpha * in_out * px_fade;
 }

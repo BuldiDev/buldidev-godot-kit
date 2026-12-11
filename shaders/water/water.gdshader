@@ -102,7 +102,7 @@ uniform float underside_ripple : hint_range(0.0, 2.0) = 0.6; // ripple bumps see
 // foam seen from below: crests and wakes show as soft light patches (0 = hidden)
 uniform float underside_foam : hint_range(0.0, 1.0) = 0.3;
 // net of bright wavy lines: sunlight focused by the waves, seen from below (0 = off)
-uniform float underside_lines : hint_range(0.0, 2.0) = 0.5;
+uniform float underside_lines : hint_range(0.0, 2.0) = 0.0; // off: raise it for caustic-like lines
 uniform float underside_line_size = 2.2; // meters between two lines
 
 // Everything below is written by OceanWater (water.gd): don't edit it in the material.

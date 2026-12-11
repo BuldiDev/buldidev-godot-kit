@@ -161,7 +161,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | Light | Wave shading, light through the crests, sky reflection, sun glint (smaller `sun_glint_size` = glossier), sparkles. |
 | Ripples | Wind direction and the small scrolling ripples. |
 | Foam | Color, pattern, foam on crests, line around objects, line on the beach, band along the shore (`shore_foam_depth`, 0 = off). Wakes use the same pattern. |
-| Underside | The surface seen from below: how much foam shows through it (`underside_foam`) and the net of light lines (`underside_lines`, `underside_line_size`). |
+| Underside | The surface seen from below: how much foam shows through it (`underside_foam`) and an optional net of light lines (`underside_lines`, off by default, and `underside_line_size`). |
 | Set_by_OceanWater | Written by the script every frame: leave it. |
 
 Values almost nobody changes are constants under "Fixed values" in the shader. The underwater shaders (shafts, specks, vignette) are commented in their `.gdshader`.
