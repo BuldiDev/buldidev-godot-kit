@@ -18,6 +18,8 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 |---|---|
 | [![Calm zone around the island](shaders/water/calm_zone.jpg)](shaders/water/README.md#4-calm-zones) | [![Underwater light shafts, caustics and bubbles](shaders/water/underwater.jpg)](shaders/water/README.md#6-underwater) |
 
+*The island and sea life in the screenshots are from [Aquatic Animal Models](https://rkuhlf-assets.itch.io/aquatic-animal-models) by Riley and are not included.*
+
 Gerstner waves, calm zones near the coast, floating objects, underwater light shafts, caustics and bubbles. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
 
 ## How to use
