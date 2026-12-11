@@ -3,7 +3,7 @@ render_mode unshaded, blend_mix, cull_disabled, shadows_disabled, depth_draw_nev
 // Underwater specks (BuldiDev - CC BY 4.0 - github.com/BuldiDev/buldidev-godot-kit): plain
 // billboard particles, each a soft round dot. The color (mostly light cyan, a few dark) and the
 // size are picked by the particle system when the speck is born. They fade in and out over
-// their life and fade out with the distance, before they get smaller than a pixel.
+// their life and fade out with the distance, before they get smaller than a pixel, and very close to the camera.
 
 uniform float fade_distance = 14.0; // fully gone at this distance (m)
 
@@ -24,7 +24,9 @@ void vertex() {
 void fragment() {
 	float dot = 1.0 - smoothstep(0.3, 1.0, length(UV - 0.5) * 2.0);
 	float in_out = smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.85, 1.0, life));
-	float far = 1.0 - smoothstep(fade_distance * 0.5, fade_distance, length(VERTEX));
+	float dist = length(VERTEX);
+	// gone far away, and right in front of the lens (where one passing by would flash)
+	float far = (1.0 - smoothstep(fade_distance * 0.5, fade_distance, dist)) * smoothstep(0.4, 1.2, dist);
 	ALBEDO = COLOR.rgb;
 	ALPHA = dot * COLOR.a * in_out * far;
 }
