@@ -1,0 +1,305 @@
+@tool
+class_name OceanWater
+extends Node3D
+## Ocean water by BuldiDev - CC BY 4.0 - github.com/BuldiDev/buldidev-godot-kit
+##
+## What this node does:
+## 1. Builds the water mesh: a flat grid at sea level made of square rings around the camera,
+##    dense close and coarser far away, and moves it with the camera.
+## 2. Turns the `waves` you set in the inspector into the numbers the shader needs and sends
+##    them, together with the time and every CalmZone, to the shader each frame.
+## 3. Answers get_height(): the water height at any point, computed with the same wave math
+##    as the shader, so a floating object sits exactly on the water you see.
+##
+## Words used here (see also the top of water.gdshader):
+## - Flat point: where a vertex sits on the flat grid before the waves move it. Gerstner waves
+##   move points sideways as well as up, so the water above a point comes from another flat
+##   point nearby.
+## - k (wave number) = 2*PI / wavelength. Angular speed = sqrt(9.8 * k), the real speed of
+##   deep water waves: long waves travel faster.
+##
+## For multiplayer, let the server drive wave_time and send it to the clients.
+## The surface doesn't cast shadows: the shadow pass renders from the sun, and the ring
+## blending computed from there would put dark patches on the water.
+
+## Waves the shader can draw (MAX_WAVES in water.gdshader).
+const MAX_WAVES := 8
+const GRAVITY := 9.8
+## Calm zones the shader can read (MAX_CALM_ZONES in water.gdshader).
+const MAX_CALM_ZONES := 64
+## Steps get_height() takes to find the flat point the waves push above a given point.
+const INVERSION_STEPS := 6
+## Group every CalmZone joins on its own.
+const CALM_ZONE_GROUP := &"calm_zone"
+
+## Grid step in the ring closest to the camera (m).
+@export var finest_step: float = 0.5
+## Cells per side of each ring (multiple of 4): half of them fall in the hole of the inner ring.
+@export var cells_per_level: int = 128
+## Number of rings: the detailed sea is finest_step * cells_per_level * 2^(levels-1) wide.
+@export var levels: int = 6
+## How far the flat border past the last ring goes (m), out to the horizon.
+@export var horizon_distance: float = 1500.0
+## Summed waves, at most MAX_WAVES: x = direction in degrees on the XZ plane, y = wavelength
+## (m), z = height (m), w = steepness 0-1 (how sharp the crest gets). Keep the sum of the
+## steepness values below 1, or where crests add up they fold into loops.
+@export var waves: Array[Vector4] = [
+	Vector4(30.0, 32.0, 0.45, 0.28),
+	Vector4(75.0, 19.0, 0.28, 0.24),
+	Vector4(-15.0, 11.0, 0.16, 0.2),
+	Vector4(125.0, 7.0, 0.08, 0.14),
+	Vector4(50.0, 4.5, 0.04, 0.1),
+]:
+	set(value):
+		waves = value
+		if is_node_ready():
+			_push_waves()
+## Light the sun glint, sparkles and crest glow follow. Empty = keep the shader's sun_direction.
+@export var sun: DirectionalLight3D
+
+@onready var surface: MeshInstance3D = $Surface
+
+## Wave clock (s).
+var wave_time: float = 0.0
+var _mat: ShaderMaterial
+## Per wave: direction (x, y), wave number k, angular speed.
+var _shape: Array[Vector4] = []
+## Per wave: height and steepness.
+var _size: Array[Vector2] = []
+## Per calm zone: the two rows of the transform from world (x, z) to zone space (where the zone
+## is a circle of radius 1), plus calm and softness in w. See the calm zone uniforms in the shader.
+var _calm_x := PackedVector4Array()
+var _calm_z := PackedVector4Array()
+var _calm_count: int = 0
+
+
+func _ready() -> void:
+	surface.mesh = _build_mesh()
+	_mat = surface.material_override as ShaderMaterial
+	_push_waves()
+	_push_calm_zones()
+	_push_grid()
+
+
+## Rebuilds the grid with other cells per ring and another ring count (e.g. low graphics).
+func set_grid(cells: int, ring_count: int) -> void:
+	cells_per_level = cells
+	levels = ring_count
+	surface.mesh = _build_mesh()
+	_push_grid()
+
+
+func _push_grid() -> void:
+	# plus one meter of margin: the camera can keep moving after the grid has followed it
+	_mat.set_shader_parameter("lod_snap_half", _coarsest_step() / 2.0 + 1.0)
+	_mat.set_shader_parameter("lod_half_cells", cells_per_level / 2.0)
+
+
+## The grid is rebuilt on every start: in the editor it's removed before saving, otherwise it
+## would be written inside the scene file (several MB).
+func _notification(what: int) -> void:
+	if not is_node_ready():
+		return
+	if what == NOTIFICATION_EDITOR_PRE_SAVE:
+		surface.mesh = null
+	elif what == NOTIFICATION_EDITOR_POST_SAVE:
+		surface.mesh = _build_mesh()
+
+
+func _process(delta: float) -> void:
+	_push_calm_zones()
+	if sun:
+		# a DirectionalLight3D shines along its -Z: +Z points towards the sun
+		_mat.set_shader_parameter("sun_direction", sun.global_basis.z.normalized())
+	var camera := _editor_camera() if Engine.is_editor_hint() else get_viewport().get_camera_3d()
+	if not Engine.is_editor_hint():
+		wave_time += delta
+		_mat.set_shader_parameter("time", wave_time)
+	if camera:
+		var snap := _coarsest_step()
+		var p := camera.global_position
+		surface.global_position = Vector3(snappedf(p.x, snap), global_position.y, snappedf(p.z, snap))
+
+
+## Water height (world y) at world_pos. Same math as water_height() in water.gdshader.
+## The waves move points sideways, so the water above world_pos is not the flat point at
+## world_pos but a nearby one that the waves pushed there. We search for it: start with
+## p = world_pos, see where the waves move p, correct p by the difference, repeat `steps`
+## times. Then the height of that flat point is the answer.
+## Fewer steps are cheaper and off by a few centimeters, fine for small floating things.
+## The calm factor is read once at world_pos: the sideways shift is a few decimeters and zones
+## fade over meters, so the difference from the shader is invisible.
+func get_height(world_pos: Vector3, steps: int = INVERSION_STEPS) -> float:
+	var target := Vector2(world_pos.x, world_pos.z)
+	var calm := _calm_at(target)
+	var p := target
+	for i in steps:
+		p = target - _shift(p) * calm
+	var rise := 0.0
+	for i in _shape.size():
+		rise += _size[i].x * sin(_phase(i, p))
+	return global_position.y + rise * calm
+
+
+## Sideways offset the waves give to the flat point p (open sea, before the calm factor).
+## Each wave pushes along its direction by (steepness / k) * cos(phase).
+func _shift(p: Vector2) -> Vector2:
+	var out := Vector2.ZERO
+	for i in _shape.size():
+		var w := _shape[i]
+		out += Vector2(w.x, w.y) * (_size[i].y / w.z * cos(_phase(i, p)))
+	return out
+
+
+## Calm factor at the flat point p: 1 = open sea, lower inside calm zones.
+## Moves p into each zone's space (where the zone is a circle of radius 1), checks how far from
+## the center it is and fades over the softness band. The calmest zone wins.
+## Same math as calm_factor() in water.gdshader.
+func _calm_at(p: Vector2) -> float:
+	var k := 1.0
+	for i in _calm_count:
+		var rx := _calm_x[i]
+		var rz := _calm_z[i]
+		var local := Vector2(rx.x * p.x + rx.y * p.y + rx.z, rz.x * p.x + rz.y * p.y + rz.z)
+		var inside := 1.0 - smoothstep(1.0 - rz.w, 1.0, local.length())
+		k = minf(k, 1.0 - rx.w * inside)
+	return k
+
+
+## Reads every CalmZone in the scene and sends them to the shader. For each zone we send the
+## inverse of its transform (world -> zone space) as two rows, see world_to_disc().
+func _push_calm_zones() -> void:
+	var zones := get_tree().get_nodes_in_group(CALM_ZONE_GROUP)
+	if zones.size() > MAX_CALM_ZONES:
+		push_warning("Too many CalmZones (%d): the shader reads %d" % [zones.size(), MAX_CALM_ZONES])
+	_calm_count = 0
+	_calm_x.resize(MAX_CALM_ZONES)
+	_calm_z.resize(MAX_CALM_ZONES)
+	for node in zones:
+		var zone := node as CalmZone
+		if zone == null or _calm_count >= MAX_CALM_ZONES:
+			continue
+		var t := zone.world_to_disc()
+		_calm_x[_calm_count] = Vector4(t.x.x, t.y.x, t.origin.x, zone.calm)
+		_calm_z[_calm_count] = Vector4(t.x.y, t.y.y, t.origin.y, zone.softness)
+		_calm_count += 1
+	_mat.set_shader_parameter("calm_row_x", _calm_x)
+	_mat.set_shader_parameter("calm_row_z", _calm_z)
+	_mat.set_shader_parameter("calm_count", _calm_count)
+
+
+## Phase of wave i at the flat point p: k * (distance along the wave direction) - speed * time.
+func _phase(i: int, p: Vector2) -> float:
+	var w := _shape[i]
+	return w.z * (w.x * p.x + w.y * p.y) - w.w * wave_time
+
+
+## Turns each inspector wave (direction in degrees, wavelength, height, steepness) into what
+## the math needs: a direction vector, k = 2*PI / wavelength and the speed sqrt(9.8 * k).
+func _push_waves() -> void:
+	_shape.clear()
+	_size.clear()
+	var shape := PackedVector4Array()
+	var size := PackedVector2Array()
+	shape.resize(MAX_WAVES)
+	size.resize(MAX_WAVES)
+	var total := 0.0
+	for w: Vector4 in waves.slice(0, MAX_WAVES):
+		var angle := deg_to_rad(w.x)
+		var k := TAU / w.y
+		_shape.append(Vector4(cos(angle), sin(angle), k, sqrt(GRAVITY * k)))
+		_size.append(Vector2(w.z, w.w))
+		shape[_shape.size() - 1] = _shape.back()
+		size[_size.size() - 1] = _size.back()
+		total += w.z
+	_mat.set_shader_parameter("wave_shape", shape)
+	_mat.set_shader_parameter("wave_size", size)
+	_mat.set_shader_parameter("wave_count", _shape.size())
+	# the waves lift the surface: without a margin the mesh would vanish at the screen edges
+	surface.extra_cull_margin = total + 1.0
+
+
+## In the editor the grid follows the 3D view's camera: the shader blends the rings from the
+## camera that draws, and with the grid stuck at the origin the rings wouldn't match.
+## EditorInterface is fetched by name because it doesn't exist in exported games.
+func _editor_camera() -> Camera3D:
+	if not Engine.has_singleton(&"EditorInterface"):
+		return null
+	return Engine.get_singleton(&"EditorInterface").get_editor_viewport_3d(0).get_camera_3d()
+
+
+## Hides the water inside a boat hull: shape of the inside in the hull's space (half_size: half
+## width and half length; taper: how far before the tip it narrows; top: height of the side).
+## A zero half_size turns the mask off.
+func set_hull(xform: Transform3D, half_size: Vector2, taper: float, top: float) -> void:
+	_mat.set_shader_parameter("hull_inverse", Projection(xform.affine_inverse()))
+	_mat.set_shader_parameter("hull_half_size", half_size)
+	_mat.set_shader_parameter("hull_taper", taper)
+	_mat.set_shader_parameter("hull_top", top)
+
+
+func _coarsest_step() -> float:
+	return finest_step * pow(2.0, levels - 1)
+
+
+## Builds the ring grid. Level 0 is a full square of small cells around the camera. Each next
+## level is a square frame around it with cells twice as big, and so on: lots of triangles
+## close to the camera where you see detail, few far away.
+## Each vertex gets its ring's cell size and inner edge in UV2: the shader uses them to blend
+## a ring into the next one (see vertex() in water.gdshader), so there are no cracks.
+## Past the last ring, a flat frame stretches the water out to the horizon.
+func _build_mesh() -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var uv2s := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var half := int(cells_per_level / 2.0)
+	var step := finest_step
+	for level in levels:
+		var hole := int(half / 2.0) if level > 0 else 0
+		# step and inner size to blend with the ring outside; the last one has none outside
+		var lod := Vector2(step, hole * step) if level < levels - 1 else Vector2.ZERO
+		var base := verts.size()
+		var row := cells_per_level + 1
+		for j in range(-half, half + 1):
+			for i in range(-half, half + 1):
+				verts.append(Vector3(i * step, 0.0, j * step))
+				uv2s.append(lod)
+		for j in range(-half, half):
+			for i in range(-half, half):
+				if i >= -hole and i < hole and j >= -hole and j < hole:
+					continue
+				var a := base + (j + half) * row + (i + half)
+				# same winding as PlaneMesh: the front face looks up
+				indices.append_array([a, a + 1, a + row, a + 1, a + row + 1, a + row])
+		step *= 2.0
+	# frame out to the horizon: each segment of the outer edge is stretched outwards, using the
+	# same vertices as the edge (no T-junctions)
+	var edge := half * step * 0.5
+	var stretch := horizon_distance / edge
+	var corners: Array[Vector3] = [Vector3(-edge, 0, -edge), Vector3(edge, 0, -edge), Vector3(edge, 0, edge), Vector3(-edge, 0, edge)]
+	var segments := cells_per_level
+	for side in 4:
+		var from := corners[side]
+		var to := corners[(side + 1) % 4]
+		var base := verts.size()
+		for k in segments + 1:
+			var p := from.lerp(to, float(k) / segments)
+			verts.append(p)
+			verts.append(p * stretch)
+			uv2s.append(Vector2.ZERO)
+			uv2s.append(Vector2.ZERO)
+		for k in segments:
+			var a := base + k * 2
+			indices.append_array([a, a + 1, a + 2, a + 2, a + 1, a + 3])
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	normals.fill(Vector3.UP)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh

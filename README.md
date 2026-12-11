@@ -1,0 +1,39 @@
+# BuldiDev Godot Kit
+
+Shaders, systems and tools from my games, free to use. Made with Godot 4.
+
+Each piece has its own folder with a demo scene and a README. Copy only the folder you need.
+
+| Section | Piece | |
+|---|---|---|
+| [shaders](shaders/) | [Water](shaders/water/) | Stylized ocean, calm zones, floating objects, underwater look. [Guide](shaders/water/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
+| [systems](systems/) | | coming soon |
+| [tools](tools/) | | coming soon |
+
+## Water
+
+[![Water demo](shaders/water/screenshot.jpg)](shaders/water/README.md#contents)
+
+| Calm zones | Underwater |
+|---|---|
+| [![Calm zone around the island](shaders/water/calm_zone.jpg)](shaders/water/README.md#4-calm-zones) | [![Underwater light shafts, caustics and bubbles](shaders/water/underwater.jpg)](shaders/water/README.md#6-underwater) |
+
+Gerstner waves, calm zones near the coast, floating objects, underwater light shafts, caustics and bubbles. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
+
+## How to use
+
+1. Open the repo in Godot 4.7+ to try the demos.
+2. Copy the folder you want into your project, for example `shaders/water/`, or download its zip from [Releases](https://github.com/BuldiDev/buldidev-godot-kit/releases) and extract it in your project root.
+3. Check that folder's README for the settings.
+
+## License
+
+[CC BY 4.0](LICENSE), Copyright (c) 2026 BuldiDev.
+
+Use it in anything, commercial games too, and change it as you want. Just give credit, in your credits, description or README:
+
+```
+Water shader by BuldiDev (https://github.com/BuldiDev/buldidev-godot-kit)
+```
+
+If you make something with it, tag me, I'd like to see it.
