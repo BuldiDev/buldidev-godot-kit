@@ -90,17 +90,25 @@ Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, a
 `underwater/underwater.tscn` switches the camera to an underwater environment when it goes below the surface:
 
 - **Light shafts**: volumetric fog columns leaning along the sun. They come in brighter and darker patches, flicker, and get weaker with a low or dim sun.
-- **Depth color**: the deeper the camera, the darker and bluer the fog, the background and the surface seen from below.
+- **Depth color**: deep blue fog that swallows things in the distance and glows towards the sun. The deeper the camera, the darker the fog, the background and the surface seen from below.
+- **Blue sunlight**: while the camera is below, the sun's color is multiplied by `light_tint` (water soaks up red first); back above it goes back.
 - **Bubbles**: particles drawn as small spheres of air: clear in the middle, lit on the rim, with a highlight towards the sun. They wobble as they rise.
+- **Motes**: tiny bits floating in the water that catch the light.
 - **Vignette**: darker screen edges.
 
-For sharp shafts raise the volumetric fog resolution in Project Settings > Rendering > Environment > Volumetric Fog (the demo uses `volume_size` 128 and `volume_depth` 96). Caustics on the sea floor come from `demo/sand.gdshader`. They are extra sunlight, added in its `light()` function: they take the sun's color and strength and vanish in shadow, on slopes facing away from the sun and at night. To use them on your terrain, copy the caustic lines from its `fragment()` and its `light()` function.
+It works in the editor too: move the editor camera below the surface. Before the scene is saved it puts back everything it changed, so nothing ends up in the scene file. It uses a copy of `environment`, never the resource itself.
+
+For sharp shafts raise the volumetric fog resolution in Project Settings > Rendering > Environment > Volumetric Fog (the demo uses `volume_size` 128 and `volume_depth` 96).
+
+### Caustics
+
+Add a `Node3D` with `water_caustics.gd` (`WaterCaustics`) and set `water`. It draws the moving net of light lines on everything under the surface (sand, rocks, your own models) with no material changes: two spot lights sit at the surface around the camera, shine along the sunlight and project a net texture. It's real light, so the lines take the sun's color, vanish in shadow, on slopes facing away from the sun and at night, and never touch dry land. The net is drawn once at start by `caustics_net.gdshader` (Godot can't project a texture that keeps changing); the two nets drift in different directions so their crossings move. Works in the editor too.
 
 [↑ Contents](#contents)
 
 ## 7. The demo scene
 
-- A sand island and sea floor (Godot primitives) with caustics and seaweed patches (`demo/sand.gdshader`), and a calm zone around the island.
+- A sand island and sea floor (Godot primitives) with seaweed patches (`demo/sand.gdshader`), caustics from `WaterCaustics`, and a calm zone around the island.
 - A crate, a barrel and a buoy floating in the calm zone.
 - A boat sailing around the island, leaving a wake.
 - An `AnimationPlayer` flying the camera above and below the water.
@@ -138,6 +146,17 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | `spacing` | Meters between points: lower = smoother curves, more points. |
 | `min_speed` | Below this speed (m/s) no wake is left. |
 
+**WaterCaustics** (`water_caustics.gd`)
+
+| Property | |
+|---|---|
+| `water` | The OceanWater: its `sun` gives direction, color and strength. |
+| `strength` | Lines compared to the sun (1 = as bright as the sunlight). |
+| `cell_size`, `snap_depth` | Meters between lines at `snap_depth`: the light starts at the surface, so the net is finer in shallow water and coarser deep down. |
+| `drift_speed` | How fast the two nets drift. |
+| `max_depth` | Below this depth the lines are gone. |
+| `shadows` | Boats and rocks above take the lines away (one shadow map per light). |
+
 **Underwater**
 
 | Property | |
@@ -145,6 +164,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | `water` | The OceanWater to follow. |
 | `environment` | Environment used underwater. Its colors change with the depth: give each Underwater its own. |
 | `shallow_color`, `deep_color`, `depth_range` | Water color right under the surface and `depth_range` meters down. |
+| `light_tint` | Sunlight color underwater (multiplies the sun's color while the camera is below). |
 | `margin` | How far below the surface the camera must be to count as underwater. |
 | `shafts_depth` | Height of the light shafts box, relative to the water. |
 
@@ -157,7 +177,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | Light | Wave shading, light through the crests, sky reflection, sun glint (smaller `sun_glint_size` = glossier), sparkles. |
 | Ripples | Wind direction and the small scrolling ripples. |
 | Foam | Color, pattern, foam on crests, line around objects, line on the beach, band along the shore (`shore_foam_depth`, 0 = off). Wakes use the same pattern. |
-| Underside | The surface seen from below, and how much foam shows through it (`underside_foam`). |
+| Underside | The surface seen from below: how much foam shows through it (`underside_foam`) and the net of light lines (`underside_lines`, `underside_line_size`). |
 | Set_by_OceanWater | Written by the script every frame: leave it. |
 
 Values almost nobody changes are constants under "Fixed values" in the shader. The underwater shaders (shafts, bubbles, vignette) are commented in their `.gdshader`.
@@ -174,6 +194,7 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 - On low settings use a lighter grid, e.g. `set_grid(64, 5)`: about a quarter of the vertices of the default 128 x 6.
 - With hundreds of floating objects, call `get_height()` with fewer steps (e.g. 2), as `floater.gd` does.
 - Light shafts cost volumetric fog: turn them off on low settings, the rest of the underwater look stays.
+- `WaterCaustics` costs two spot lights with shadows: set `shadows` off or remove the node on low settings.
 
 [↑ Contents](#contents)
 
@@ -183,8 +204,9 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 |---|---|
 | `water.tscn`, `water.gd`, `water.gdshader` | The ocean. |
 | `water_trail.gd` | Wake behind a moving object. |
+| `water_caustics.gd`, `caustics_net.gdshader` | Caustics: lights projecting a net drawn once at start. |
 | `calm_zone/` | Calm zone scene and script. |
-| `underwater/` | Underwater scene, script, environment, shafts, bubbles and vignette shaders. |
+| `underwater/` | Underwater scene, script, environment, shafts, bubbles, motes and vignette shaders. |
 | `demo/` | Demo scene, floater, boat, sand shader. |
 
 [↑ Contents](#contents)

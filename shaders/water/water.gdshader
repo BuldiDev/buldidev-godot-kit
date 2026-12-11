@@ -101,6 +101,9 @@ uniform float underside_sun : hint_range(0.0, 8.0) = 3.0;  // sun spot seen from
 uniform float underside_ripple : hint_range(0.0, 2.0) = 0.6; // ripple bumps seen from below
 // foam seen from below: crests and wakes show as soft light patches (0 = hidden)
 uniform float underside_foam : hint_range(0.0, 1.0) = 0.3;
+// net of bright wavy lines: sunlight focused by the waves, seen from below (0 = off)
+uniform float underside_lines : hint_range(0.0, 2.0) = 0.5;
+uniform float underside_line_size = 2.2; // meters between two lines
 
 // Everything below is written by OceanWater (water.gd): don't edit it in the material.
 group_uniforms Set_by_OceanWater;
@@ -331,6 +334,29 @@ float noise2(vec2 p) {
 	return value_noise(p) * 0.65 + value_noise(p * 2.13 + 17.0) * 0.35;
 }
 
+// Distance to the closest edge of a moving Voronoi cell (0 on the edges): the net of light
+// lines seen from below, like caustics.
+float cell_edge(vec2 p, float t) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	float d1 = 8.0;
+	float d2 = 8.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 g = vec2(float(x), float(y));
+			vec2 h = vec2(hash12(i + g), hash12(i + g + 31.7)) * 6.2832;
+			float d = length(g + 0.5 + 0.38 * sin(t + h) - f);
+			if (d < d1) {
+				d2 = d1;
+				d1 = d;
+			} else if (d < d2) {
+				d2 = d;
+			}
+		}
+	}
+	return d2 - d1;
+}
+
 // Foam is a noise texture (cells). `amount` (0-1) is how much foam we want here: with a
 // small amount only the brightest parts of the texture become foam, with 1 all of it does.
 float foam_pattern(float amount, float pattern) {
@@ -453,6 +479,11 @@ void fragment() {
 		float sun_spot = pow(max(dot(to_frag, sun), 0.0), 2000.0) * underside_sun;
 		ALBEDO = vec3(0.0);
 		EMISSION = mix(mirror, outside + underside_sky_color * sun_spot, window);
+		// light lines, bent by the ripples, brighter inside the window where the sky is
+		vec2 lp = flat_pos / underside_line_size + ripple_u * 0.1;
+		float edge_u = min(cell_edge(lp, TIME * 0.8), cell_edge(lp * 1.37 + vec2(3.1, 7.4), TIME * 1.1 + 2.0));
+		float lines_u = (1.0 - smoothstep(0.0, 0.06, edge_u)) * (1.0 - smoothstep(12.0, 45.0, cam_dist));
+		EMISSION += underside_sky_color * lines_u * underside_lines * (0.5 + 0.5 * window);
 		// Foam from below: the same crest foam and wakes as on top, seen through. Light comes
 		// through the bubbles softened and a little blue, so they read as pale patches.
 		float pattern_u = texture(foam_texture, flat_pos * foam_scale + wind_u * foam_speed * TIME).r;

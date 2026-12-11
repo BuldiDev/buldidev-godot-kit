@@ -7,6 +7,7 @@
 [ext_resource type="Shader" path="res://shaders/water/demo/sand.gdshader" id="5_sand"]
 [ext_resource type="Script" path="res://shaders/water/demo/boat.gd" id="6_boat"]
 [ext_resource type="Script" path="res://shaders/water/water_trail.gd" id="7_trail"]
+[ext_resource type="Script" path="res://shaders/water/water_caustics.gd" id="8_caustics"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_top_color = Color(0.18, 0.52, 0.95, 1)
@@ -124,6 +125,10 @@ shadow_enabled = true
 
 [node name="Water" parent="." unique_id=1372986313 node_paths=PackedStringArray("sun") instance=ExtResource("1_water")]
 sun = NodePath("../Sun")
+
+[node name="Caustics" type="Node3D" parent="." node_paths=PackedStringArray("water")]
+script = ExtResource("8_caustics")
+water = NodePath("../Water")
 
 [node name="SeaFloor" type="MeshInstance3D" parent="." unique_id=33402027]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -12, 0)

@@ -11,7 +11,7 @@ uniform float sun_strength = 1.0;
 uniform float density = 0.25;
 // Own light of the shafts: most of their look. Low density and strong glow keep them bright and
 // clear; with more density they turn into grey haze.
-uniform float glow = 3.0;
+uniform float glow = 2.0;
 uniform vec3 albedo : source_color = vec3(0.55, 0.92, 1.0);
 uniform float shaft_size = 1.1;              // meters between two shafts
 uniform float shaft_coverage : hint_range(0.0, 1.0) = 0.5;
