@@ -1,6 +1,6 @@
 # Water
 
-Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and an underwater look with light shafts, caustics and bubbles. From the game I'm working on.
+Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and an underwater look with light shafts, caustics and drifting specks. From the game I'm working on.
 
 ![Water demo](screenshot.jpg)
 
@@ -85,15 +85,14 @@ Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, a
 
 ## 6. Underwater
 
-![Underwater: light shafts from the sun, caustics on the sand, bubbles](underwater.jpg)
+![Underwater: light shafts from the sun, caustics on the sand](underwater.jpg)
 
 `underwater/underwater.tscn` switches the camera to an underwater environment when it goes below the surface:
 
 - **Light shafts**: volumetric fog columns leaning along the sun. They come in brighter and darker patches, flicker, and get weaker with a low or dim sun.
 - **Depth color**: deep blue fog that swallows things in the distance and glows towards the sun. The deeper the camera, the darker the fog, the background and the surface seen from below.
 - **Blue sunlight**: while the camera is below, the sun's color is multiplied by `light_tint` (water soaks up red first); back above it goes back.
-- **Bubbles**: particles drawn as small spheres of air: clear in the middle, lit on the rim, with a highlight towards the sun. They wobble as they rise.
-- **Motes**: tiny bits floating in the water that catch the light.
+- **Specks**: debris and plankton drifting in the water: small ragged white bits that turn and glint, and soft round glows like light caught out of focus (`mote.gdshader`).
 - **Vignette**: darker screen edges.
 
 It works in the editor too: move the editor camera below the surface. Before the scene is saved it puts back everything it changed, so nothing ends up in the scene file. It uses a copy of `environment`, never the resource itself.
@@ -165,7 +164,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | Underside | The surface seen from below: how much foam shows through it (`underside_foam`) and the net of light lines (`underside_lines`, `underside_line_size`). |
 | Set_by_OceanWater | Written by the script every frame: leave it. |
 
-Values almost nobody changes are constants under "Fixed values" in the shader. The underwater shaders (shafts, bubbles, vignette) are commented in their `.gdshader`.
+Values almost nobody changes are constants under "Fixed values" in the shader. The underwater shaders (shafts, specks, vignette) are commented in their `.gdshader`.
 
 [↑ Contents](#contents)
 
@@ -189,7 +188,7 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 | `water.tscn`, `water.gd`, `water.gdshader` | The ocean. |
 | `water_trail.gd` | Wake behind a moving object. |
 | `calm_zone/` | Calm zone scene and script. |
-| `underwater/` | Underwater scene, script, environment, shafts, bubbles, motes and vignette shaders. |
+| `underwater/` | Underwater scene, script, environment, shafts, specks and vignette shaders. |
 | `demo/` | Demo scene, floater, boat, sand shader. |
 
 [↑ Contents](#contents)

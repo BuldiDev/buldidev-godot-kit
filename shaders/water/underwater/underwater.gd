@@ -3,14 +3,14 @@ class_name Underwater
 extends Node
 ## Underwater look for OceanWater (BuldiDev - CC BY 4.0 - github.com/BuldiDev/buldidev-godot-kit).
 ## When the active camera goes below the surface it gets a blue environment (distance fog,
-## volumetric fog), light shafts come down from the surface around it, bubbles rise through the
-## water, small motes float in it and the screen edges darken. The deeper the camera, the
+## volumetric fog), light shafts come down from the surface around it, specks of debris and
+## glowing motes drift in the water and the screen edges darken. The deeper the camera, the
 ## darker and bluer the water, and the sunlight turns blue. Back above, everything goes back.
 ## It works in the editor too: move the editor camera below the surface. Before the scene is
 ## saved everything it changed (sun color, positions, the water's underside color) is put back,
 ## so none of it ends up in the scene file.
 ## Light shafts need volumetric fog: Forward+ only. On Mobile and Compatibility you still get
-## the fog, the bubbles and the vignette.
+## the fog, the specks and the vignette.
 
 @export var water: OceanWater
 ## Environment the camera uses underwater. A copy of it is used, with the fog and background
@@ -29,7 +29,6 @@ extends Node
 @export var depth_range: float = 25.0
 
 @onready var shafts: FogVolume = $LightShafts
-@onready var bubbles: GPUParticles3D = $Bubbles
 @onready var motes: GPUParticles3D = $Motes
 @onready var vignette: MeshInstance3D = $Vignette
 
@@ -68,7 +67,6 @@ func _process(_delta: float) -> void:
 	var under := camera != null and water != null \
 			and camera.global_position.y < water.get_height(camera.global_position) - margin
 	shafts.visible = under
-	bubbles.visible = under
 	motes.visible = under
 	vignette.visible = under
 	if camera:
@@ -78,7 +76,6 @@ func _process(_delta: float) -> void:
 		return
 	var p := camera.global_position
 	shafts.global_position = Vector3(p.x, water.global_position.y + shafts_depth, p.z)
-	bubbles.global_position = p
 	motes.global_position = p
 	# deeper = darker and bluer, for the fog, the background and the surface seen from below
 	var k := clampf((water.global_position.y - p.y) / depth_range, 0.0, 1.0)
@@ -97,7 +94,6 @@ func _process(_delta: float) -> void:
 		var dir := water.sun.global_basis.z.normalized()
 		mat.set_shader_parameter("sun_direction", dir)
 		mat.set_shader_parameter("sun_strength", water.sun.light_energy * clampf(dir.y * 1.5, 0.0, 1.0))
-		((bubbles.draw_pass_1 as QuadMesh).material as ShaderMaterial).set_shader_parameter("sun_direction", dir)
 
 
 ## Tints the sun while the camera is underwater and puts its color back above.
@@ -126,7 +122,7 @@ func _put_back() -> void:
 	if _underside_color != null and water and water.surface:
 		(water.surface.material_override as ShaderMaterial).set_shader_parameter("underside_deep_color", _underside_color)
 		_underside_color = null
-	for part: Node3D in [shafts, bubbles, motes, vignette]:
+	for part: Node3D in [shafts, motes, vignette]:
 		if part:
 			part.visible = false
 			part.transform = Transform3D.IDENTITY
