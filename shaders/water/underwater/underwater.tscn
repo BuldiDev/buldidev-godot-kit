@@ -60,6 +60,7 @@ material = SubResource("ShaftsMaterial")
 visible = false
 amount = 1500
 lifetime = 12.0
+fixed_fps = 0
 preprocess = 12.0
 local_coords = false
 visibility_aabb = AABB(-15, -8, -15, 30, 16, 30)
