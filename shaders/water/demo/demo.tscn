@@ -4,11 +4,12 @@
 [ext_resource type="PackedScene" path="res://shaders/water/calm_zone/calm_zone.tscn" id="2_calm"]
 [ext_resource type="Script" uid="uid://clvl73pe3jxa6" path="res://shaders/water/demo/floater.gd" id="3_float"]
 [ext_resource type="PackedScene" path="res://shaders/water/underwater/underwater.tscn" id="4_underwater"]
-[ext_resource type="Shader" path="res://shaders/water/demo/sand.gdshader" id="5_sand"]
-[ext_resource type="Script" path="res://shaders/water/demo/boat.gd" id="6_boat"]
-[ext_resource type="Script" path="res://shaders/water/water_trail.gd" id="7_trail"]
-[ext_resource type="Script" path="res://shaders/water/water_splash.gd" id="8_splash"]
-[ext_resource type="Script" path="res://shaders/water/demo/dropper.gd" id="9_dropper"]
+[ext_resource type="Shader" uid="uid://bgmajrbnsy3lq" path="res://shaders/water/demo/sand.gdshader" id="5_sand"]
+[ext_resource type="Script" uid="uid://bx3c1soubdo8q" path="res://shaders/water/demo/boat.gd" id="6_boat"]
+[ext_resource type="Script" uid="uid://d1lt4iabpd2b8" path="res://shaders/water/water_trail.gd" id="7_trail"]
+[ext_resource type="Script" uid="uid://cgvfeef6l104x" path="res://shaders/water/water_splash.gd" id="8_splash"]
+[ext_resource type="Script" uid="uid://ccwtppneliq5p" path="res://shaders/water/demo/dropper.gd" id="9_dropper"]
+[ext_resource type="Script" uid="uid://ioube4cbipec" path="res://shaders/water/demo/fps_meter.gd" id="10_fps"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_top_color = Color(0.18, 0.52, 0.95, 1)
@@ -26,17 +27,27 @@ ambient_light_source = 2
 ambient_light_color = Color(0.6, 0.75, 0.85, 1)
 ambient_light_energy = 0.5
 tonemap_mode = 2
+ssr_enabled = true
 glow_enabled = true
 glow_intensity = 0.25
-ssr_enabled = true
 fog_enabled = true
 fog_light_color = Color(0.75, 0.9, 0.98, 1)
 fog_density = 0.0008
 fog_sky_affect = 0.0
 
 [sub_resource type="ShaderMaterial" id="Floor"]
+render_priority = 0
 shader = ExtResource("5_sand")
 shader_parameter/albedo = Color(0.82, 0.74, 0.52, 1)
+shader_parameter/sun_direction = Vector3(-0.553, 0.755, -0.352)
+shader_parameter/water_level = 0.0
+shader_parameter/caustic_color = Color(0.85, 1, 1, 1)
+shader_parameter/caustic_strength = 0.25
+shader_parameter/caustic_size = 3.5
+shader_parameter/caustic_speed = 0.8
+shader_parameter/caustic_depth = 12.0
+shader_parameter/patch_color = Color(0.42, 0.5, 0.34, 1)
+shader_parameter/patch_size = 6.0
 
 [sub_resource type="PlaneMesh" id="FloorMesh"]
 material = SubResource("Floor")
@@ -61,8 +72,6 @@ roughness = 0.8
 
 [sub_resource type="CylinderMesh" id="BarrelMesh"]
 material = SubResource("Barrel")
-top_radius = 0.5
-bottom_radius = 0.5
 height = 1.2
 
 [sub_resource type="StandardMaterial3D" id="Buoy"]
@@ -132,7 +141,7 @@ crest_foam_linger = 3.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -12, 0)
 mesh = SubResource("FloorMesh")
 
-[node name="Island" type="MeshInstance3D" parent="."]
+[node name="Island" type="MeshInstance3D" parent="." unique_id=1832853816]
 transform = Transform3D(80, 0, 0, 0, 27, 0, 0, 0, 80, 0, -12, 0)
 mesh = SubResource("IslandMesh")
 
@@ -149,74 +158,70 @@ water = NodePath("../Water")
 [node name="Mesh" type="MeshInstance3D" parent="Crate" unique_id=996909038]
 mesh = SubResource("CrateMesh")
 
-[node name="Crate2" type="Node3D" parent="." node_paths=PackedStringArray("water")]
+[node name="Crate2" type="Node3D" parent="." unique_id=310632257 node_paths=PackedStringArray("water")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 0, 4)
 script = ExtResource("9_dropper")
 water = NodePath("../Water")
 
-[node name="Mesh" type="MeshInstance3D" parent="Crate2"]
+[node name="Mesh" type="MeshInstance3D" parent="Crate2" unique_id=1316440231]
 mesh = SubResource("CrateMesh")
 
-[node name="Splash" type="Node3D" parent="Crate2" node_paths=PackedStringArray("water")]
+[node name="Splash" type="Node3D" parent="Crate2" unique_id=315445256 node_paths=PackedStringArray("water")]
 script = ExtResource("8_splash")
 water = NodePath("../../Water")
 
-[node name="Barrel" type="Node3D" parent="." node_paths=PackedStringArray("water")]
+[node name="Barrel" type="Node3D" parent="." unique_id=597455264 node_paths=PackedStringArray("water")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, 13)
 script = ExtResource("3_float")
 water = NodePath("../Water")
 
-[node name="Mesh" type="MeshInstance3D" parent="Barrel"]
+[node name="Mesh" type="MeshInstance3D" parent="Barrel" unique_id=508938742]
 mesh = SubResource("BarrelMesh")
 
-[node name="Buoy" type="Node3D" parent="." node_paths=PackedStringArray("water")]
+[node name="Buoy" type="Node3D" parent="." unique_id=158597694 node_paths=PackedStringArray("water")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0, -22)
 script = ExtResource("3_float")
 water = NodePath("../Water")
 
-[node name="Mesh" type="MeshInstance3D" parent="Buoy"]
+[node name="Mesh" type="MeshInstance3D" parent="Buoy" unique_id=1262700962]
 mesh = SubResource("BuoyMesh")
 
-[node name="Boat" type="Node3D" parent="." node_paths=PackedStringArray("water")]
+[node name="Boat" type="Node3D" parent="." unique_id=903071529 node_paths=PackedStringArray("water")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0, 0)
 script = ExtResource("6_boat")
-radius = 30.0
-speed = 5.0
 water = NodePath("../Water")
 sample_radius = 1.5
 
-[node name="Hull" type="MeshInstance3D" parent="Boat"]
+[node name="Hull" type="MeshInstance3D" parent="Boat" unique_id=1005720273]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
 mesh = SubResource("HullMesh")
 
-[node name="Cabin" type="MeshInstance3D" parent="Boat"]
+[node name="Cabin" type="MeshInstance3D" parent="Boat" unique_id=755702322]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0.5)
 mesh = SubResource("CabinMesh")
 
-[node name="BowSplash" type="Node3D" parent="Boat" node_paths=PackedStringArray("water")]
+[node name="BowSplash" type="Node3D" parent="Boat" unique_id=1682077074 node_paths=PackedStringArray("water")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, -2)
 script = ExtResource("8_splash")
 water = NodePath("../../Water")
 min_speed = 0.4
 full_speed = 3.0
 cooldown = 0.25
+crown_size = 0.0
 drops = Vector2i(60, 160)
 splash_height = 2.2
 splash_width = 0.8
 spawn_radius = 0.8
 spawn_length = 2.0
-drop_size = 0.12
 inherit_velocity = 0.8
 sideways = 0.8
 foam_radius = 1.6
-crown_size = 0.0
 bow_wave = 2.6
-bow_wave_width = 0.8
 bow_wave_speed = 5.0
 moving_spray = 25.0
 max_drops = 700
 
-[node name="Trail" type="Node3D" parent="Boat"]
+[node name="Trail" type="Node3D" parent="Boat" unique_id=1861440465]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1.6)
 script = ExtResource("7_trail")
 width = 1.0
@@ -225,11 +230,14 @@ width = 1.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 26)
 fov = 60.0
 
-[node name="Underwater" parent="." node_paths=PackedStringArray("water") instance=ExtResource("4_underwater")]
+[node name="Underwater" parent="." unique_id=489350345 node_paths=PackedStringArray("water") instance=ExtResource("4_underwater")]
 water = NodePath("../Water")
 
-[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
-libraries = {
-&"": SubResource("AnimLib_demo")
-}
+[node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=1149321616]
+libraries/ = SubResource("AnimLib_demo")
 autoplay = &"flyover"
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=559116461]
+
+[node name="FpsMeter" type="Label" parent="HUD" unique_id=1520332926]
+script = ExtResource("10_fps")
