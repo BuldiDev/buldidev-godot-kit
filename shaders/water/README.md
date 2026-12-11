@@ -120,7 +120,7 @@ The demo boat has one at its bow, and the crate on the west side is dropped back
 - **Specks**: plain billboard particles, soft round dots floating in the water, mostly light cyan and a few dark. They fade out with the distance before they get smaller than a pixel, so they don't flicker (`speck.gdshader`).
 - **Vignette**: darker screen edges.
 
-It works in the editor too: move the editor camera below the surface. Before the scene is saved it puts back everything it changed, so nothing ends up in the scene file. It uses a copy of `environment`, never the resource itself.
+It works in the editor too: move the editor camera below the surface. Before the scene is saved it puts back everything it changed, so nothing ends up in the scene file. It uses a copy of `environment`, never the resource itself, and if your camera has its own environment it gets it back when it comes up.
 
 For sharp shafts raise the volumetric fog resolution in Project Settings > Rendering > Environment > Volumetric Fog (the demo uses `volume_size` 128 and `volume_depth` 96). Caustics on the sea floor come from `demo/sand.gdshader`: a moving net of lines computed in the shader (no texture), projected along the sun direction, fading with depth and added as emission. To use them on your terrain, copy the caustic lines from its `fragment()`.
 
@@ -144,7 +144,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 |---|---|
 | `sea_state` | Calm, Lively or Rough: sets `waves` in one go. Custom keeps your own. |
 | `waves` | Up to 8: `x` direction (deg), `y` wavelength (m), `z` height (m), `w` steepness 0-1. Keep total steepness under 1. |
-| `finest_step`, `cells_per_level`, `levels` | Grid density and ring count. `set_grid()` changes them at runtime. |
+| `finest_step`, `cells_per_level`, `levels`, `horizon_distance` | Grid density, ring count and how far the flat border reaches. The grid rebuilds as soon as one changes, in the inspector or from code; `set_grid()` changes cells and rings together, rebuilding once. |
 | `horizon_distance` | How far the flat border goes. |
 | `sun` | Light used for glint, sparkles, crest glow and the underwater shafts. |
 | `animate_in_editor` | Waves move in the editor too. |
@@ -222,7 +222,7 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 - Shallow color, clear water and shore foam need something behind the water in the depth buffer (sea floor, terrain).
 - Floating objects and wakes follow the surface you see: the wake is measured where the waves have pushed the water, not on the flat grid.
 - Max 64 calm zones. Change `MAX_CALM_ZONES` in both `water.gd` and `water.gdshader`.
-- Max 16 wakes and 128 points all together (`MAX_TRAILS`, `MAX_TRAIL_POINTS`, same two files). Only the water inside the rectangle around a wake checks its points; keep `spacing` around 1 m and `lifetime` short with many boats.
+- Max 16 wakes and 128 points all together (`MAX_TRAILS`, `MAX_TRAIL_POINTS`, same two files); past that the oldest points are dropped first, so the wake right behind each object always shows. Only the water inside the rectangle around a wake checks its points; keep `spacing` around 1 m and `lifetime` short with many boats.
 - Calm zones and wakes are sent to the shader only when they change, and whether the camera is underwater is worked out once per frame on the CPU.
 - On low settings use a lighter grid, e.g. `set_grid(64, 7)`: under a third of the vertices of the default 128 x 6, over the same area (coarser close to the camera). `cells_per_level` needs at least 48.
 - With hundreds of floating objects, call `get_height()` with fewer steps (e.g. 2), as `floater.gd` does.

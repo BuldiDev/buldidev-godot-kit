@@ -61,14 +61,26 @@ const SEA_STATES: Array[Array] = [
 ]
 
 ## Grid step in the ring closest to the camera (m).
-@export var finest_step: float = 0.5
+@export var finest_step: float = 0.5:
+	set(value):
+		finest_step = maxf(value, 0.01)
+		_rebuild_grid()
 ## Cells per side of each ring (multiple of 4, at least 48): half of them fall in the hole of
 ## the inner ring. Other values are rounded up.
-@export var cells_per_level: int = 128
+@export var cells_per_level: int = 128:
+	set(value):
+		cells_per_level = value
+		_rebuild_grid()
 ## Number of rings: the detailed sea is finest_step * cells_per_level * 2^(levels-1) wide.
-@export var levels: int = 6
+@export_range(1, 12) var levels: int = 6:
+	set(value):
+		levels = maxi(value, 1)
+		_rebuild_grid()
 ## How far the flat border past the last ring goes (m), out to the horizon.
-@export var horizon_distance: float = 1500.0
+@export var horizon_distance: float = 1500.0:
+	set(value):
+		horizon_distance = value
+		_rebuild_grid()
 ## Sea state: picks a ready set of `waves` in one go (Custom = keep your own).
 ## Choosing one overwrites `waves`; change them afterwards to fine tune.
 @export_enum("Custom", "Calm", "Lively", "Rough") var sea_state: int = 2:
@@ -144,6 +156,8 @@ var _memory_turn: int = 0
 var _memory_center := Vector2.ZERO
 ## Foam spots added with add_foam() since the memory was last drawn.
 var _stamps := PackedVector4Array()
+## True while set_grid() changes several grid settings at once.
+var _hold_grid: bool = false
 
 
 func _ready() -> void:
@@ -157,8 +171,19 @@ func _ready() -> void:
 
 ## Rebuilds the grid with other cells per ring and another ring count (e.g. low graphics).
 func set_grid(cells: int, ring_count: int) -> void:
+	# the setters would build the grid once each: build it once, at the end
+	_hold_grid = true
 	cells_per_level = cells
 	levels = ring_count
+	_hold_grid = false
+	_rebuild_grid()
+
+
+## Builds the grid again after a grid setting changed (in the inspector or from code). Before
+## _ready() there's nothing to rebuild: _ready() builds it.
+func _rebuild_grid() -> void:
+	if _hold_grid or not is_node_ready():
+		return
 	surface.mesh = _build_mesh()
 	_push_grid()
 
@@ -319,13 +344,17 @@ func _push_trails() -> void:
 		if trail == null or not trail.is_visible_in_tree() or trails >= MAX_TRAILS:
 			continue
 		var first := count
-		for q in trail.points:
-			if count >= MAX_TRAIL_POINTS:
-				break
+		var moving := trail.is_moving()
+		# Not enough room left: drop the oldest points, never the newest. The wake right behind
+		# the object is what everyone looks at; the faded tail can go.
+		var room := MAX_TRAIL_POINTS - count - (1 if moving else 0)
+		var points := trail.points
+		for n in range(maxi(points.size() - room, 0), points.size()):
+			var q := points[n]
 			var age := trail.age_of(q.w)
 			_trail[count] = Vector4(q.x, q.z, age, trail.width * (1.0 + trail.spread * age))
 			count += 1
-		if trail.is_moving() and count < MAX_TRAIL_POINTS and count > first:
+		if moving and count < MAX_TRAIL_POINTS and count > first:
 			var p := trail.global_position
 			_trail[count] = Vector4(p.x, p.z, 0.0, trail.width)
 			count += 1

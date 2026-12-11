@@ -34,6 +34,10 @@ extends Node
 @onready var specks := get_node_or_null(^"Specks") as GPUParticles3D
 
 var _camera: Camera3D
+## The camera's own environment before we swapped it, put back when it comes up (or another
+## camera takes over). Only meaningful while _swapped is true.
+var _camera_env: Environment
+var _swapped: bool = false
 var _ambient: float
 var _env: Environment
 ## Underside color of the water material before we changed it, put back before saving.
@@ -62,8 +66,8 @@ func _process(_delta: float) -> void:
 	if _env == null:
 		return
 	var camera := _active_camera()
-	if camera != _camera and _camera:
-		_camera.environment = null
+	if camera != _camera:
+		_restore_camera_env()
 	_camera = camera
 	var under := camera != null and water != null \
 			and camera.global_position.y < water.get_height(camera.global_position) - margin
@@ -71,8 +75,13 @@ func _process(_delta: float) -> void:
 	vignette.visible = under
 	if specks:
 		specks.visible = under
-	if camera:
-		camera.environment = _env if under else null
+	if under and camera and not _swapped:
+		# keep the camera's own environment (if it has one) to give it back above the water
+		_camera_env = camera.environment
+		camera.environment = _env
+		_swapped = true
+	elif not under:
+		_restore_camera_env()
 	_tint_sun(under)
 	if not under:
 		return
@@ -112,6 +121,16 @@ func _tint_sun(under: bool) -> void:
 		_sun_color = null
 
 
+## Gives the camera back the environment it had before going underwater.
+func _restore_camera_env() -> void:
+	if not _swapped:
+		return
+	if is_instance_valid(_camera) and _camera.environment == _env:
+		_camera.environment = _camera_env
+	_camera_env = null
+	_swapped = false
+
+
 func _exit_tree() -> void:
 	_put_back()
 
@@ -119,9 +138,8 @@ func _exit_tree() -> void:
 ## Undoes everything this node changes outside itself, and hides and re-centers its parts.
 func _put_back() -> void:
 	_tint_sun(false)
-	if _camera:
-		_camera.environment = null
-		_camera = null
+	_restore_camera_env()
+	_camera = null
 	if _underside_color != null and water and water.surface:
 		(water.surface.material_override as ShaderMaterial).set_shader_parameter("underside_deep_color", _underside_color)
 		_underside_color = null

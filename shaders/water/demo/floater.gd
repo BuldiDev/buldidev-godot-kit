@@ -14,7 +14,7 @@ extends Node3D
 ## Beyond this distance from the camera (m) it only reads the water every far_every physics ticks,
 ## with a single height sample and no tilt.
 @export var far_distance: float = 40.0
-@export var far_every: int = 6
+@export_range(1, 60) var far_every: int = 6
 ## Steps get_height() uses to find the right flat point: fewer = cheaper, a bit less exact.
 @export_range(1, 6) var height_steps: int = 2
 

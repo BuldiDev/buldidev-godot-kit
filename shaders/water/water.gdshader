@@ -493,6 +493,18 @@ void fragment() {
 	if (inside_hull(world_water)) {
 		discard;
 	}
+	// Only one side of the surface is ever drawn, so throw the other away before any wave math.
+	// With the camera underwater the top of the waves is never really visible: to reach it the
+	// view would first cross the surface from below. The water doesn't write depth, so where
+	// waves overlap (a far trough lower than the camera) the top would show through the
+	// underside as lighter, faceted patches.
+	// The back of the waves is drawn only with the camera underwater. Checking whether the
+	// camera is below the surface right where it stands is enough: with the camera above the
+	// water but lower than a far crest (a boat in a trough) the back of that crest would
+	// pass a test against the fragment height and get drawn dark.
+	if (FRONT_FACING == camera_below_water) {
+		discard;
+	}
 	vec3 sun = normalize(sun_direction);
 	float depth_value = texture(depth_texture, SCREEN_UV).r;
 	bool has_floor = !depth_is_sky(depth_value);
@@ -500,21 +512,7 @@ void fragment() {
 	float squeeze;
 	float rise;
 	vec3 wave_n = wave_normal(flat_pos, distance(flat_pos, CAMERA_POSITION_WORLD.xz), squeeze, rise);
-	// With the camera underwater the top of the waves is never really visible: to reach it the
-	// view would first cross the surface from below. The water doesn't write depth, so where
-	// waves overlap (a far trough lower than the camera) the top would show through the
-	// underside as lighter, faceted patches.
-	if (FRONT_FACING && camera_below_water) {
-		discard;
-	}
 	if (!FRONT_FACING) {
-		// The back of the waves is drawn only with the camera underwater. Checking whether the
-		// camera is below the surface right where it stands is enough: with the camera above the
-		// water but lower than a far crest (a boat in a trough) the back of that crest would
-		// pass a test against the fragment height and get drawn dark.
-		if (!camera_below_water) {
-			discard;
-		}
 		// Ripples from below too: the same two scrolling layers of the normal map as on top.
 		vec2 wind_u = normalize(wind_direction + vec2(1e-5));
 		vec2 uv_u = flat_pos * detail_scale;

@@ -134,6 +134,8 @@ light_energy = 0.9
 shadow_enabled = true
 
 [node name="Water" parent="." unique_id=1372986313 node_paths=PackedStringArray("sun") instance=ExtResource("1_water")]
+cells_per_level = 64
+levels = 7
 sun = NodePath("../Sun")
 crest_foam_linger = 3.0
 
