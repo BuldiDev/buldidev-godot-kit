@@ -98,7 +98,7 @@ Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, a
 
 It works in the editor too: move the editor camera below the surface. Before the scene is saved it puts back everything it changed, so nothing ends up in the scene file. It uses a copy of `environment`, never the resource itself.
 
-For sharp shafts raise the volumetric fog resolution in Project Settings > Rendering > Environment > Volumetric Fog (the demo uses `volume_size` 128 and `volume_depth` 96). Caustics on the sea floor come from `demo/sand.gdshader`. They are extra sunlight, added in its `light()` function: they take the sun's color and strength and vanish in shadow, on slopes facing away from the sun and at night. To use them on your terrain, copy the caustic lines from its `fragment()` and its `light()` function.
+For sharp shafts raise the volumetric fog resolution in Project Settings > Rendering > Environment > Volumetric Fog (the demo uses `volume_size` 128 and `volume_depth` 96). Caustics on the sea floor come from `demo/sand.gdshader`: a moving net of lines computed in the shader (no texture), projected along the sun direction, fading with depth and added as emission. To use them on your terrain, copy the caustic lines from its `fragment()`.
 
 [↑ Contents](#contents)
 
