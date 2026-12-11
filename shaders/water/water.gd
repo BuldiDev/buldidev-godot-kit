@@ -35,6 +35,8 @@ const INVERSION_STEPS := 6
 const CALM_ZONE_GROUP := &"calm_zone"
 ## Trail points the shader can read, all trails together (MAX_TRAIL_POINTS in water.gdshader).
 const MAX_TRAIL_POINTS := 128
+## Trails the shader can read (MAX_TRAILS in water.gdshader).
+const MAX_TRAILS := 16
 
 ## Waves of each sea state (same format as `waves`): Calm, Lively, Rough.
 const SEA_STATES: Array[Array] = [
@@ -96,6 +98,13 @@ var _calm_z := PackedVector4Array()
 var _calm_count: int = 0
 ## Trail points for the shader, see the trail uniforms in water.gdshader.
 var _trail := PackedVector4Array()
+var _trail_end := PackedInt32Array()
+var _trail_bounds := PackedVector4Array()
+var _trail_count: int = 0
+## Last calm zones sent, to send them again only when something changed.
+var _calm_sent_x := PackedVector4Array()
+var _calm_sent_z := PackedVector4Array()
+var _camera_below: bool = false
 
 
 func _ready() -> void:
@@ -129,6 +138,10 @@ func _notification(what: int) -> void:
 		surface.mesh = null
 		# the editor clock is not saved either
 		_mat.set_shader_parameter("time", 0.0)
+		_mat.set_shader_parameter("camera_below_water", false)
+		_mat.set_shader_parameter("trail_count", 0)
+		_camera_below = false
+		_trail_count = 0
 	elif what == NOTIFICATION_EDITOR_POST_SAVE:
 		surface.mesh = _build_mesh()
 
@@ -147,9 +160,16 @@ func _process(delta: float) -> void:
 		var snap := _coarsest_step()
 		var p := camera.global_position
 		surface.global_position = Vector3(snappedf(p.x, snap), global_position.y, snappedf(p.z, snap))
+		# The underside of the waves is drawn only with the camera underwater. Worked out here
+		# once, instead of in every pixel. Checking right where the camera stands is enough:
+		# a camera in a trough, lower than a far crest, is still above the water.
+		var below := p.y < get_height(p)
+		if below != _camera_below:
+			_camera_below = below
+			_mat.set_shader_parameter("camera_below_water", below)
 
 
-## Water height (world y) at world_pos. Same math as water_height() in water.gdshader.
+## Water height (world y) at world_pos, with the same wave math as wave_offset() in water.gdshader.
 ## The waves move points sideways, so the water above world_pos is not the flat point at
 ## world_pos but a nearby one that the waves pushed there. We search for it: start with
 ## p = world_pos, see where the waves move p, correct p by the difference, repeat `steps`
@@ -211,21 +231,32 @@ func _push_calm_zones() -> void:
 		_calm_x[_calm_count] = Vector4(t.x.x, t.y.x, t.origin.x, zone.calm)
 		_calm_z[_calm_count] = Vector4(t.x.y, t.y.y, t.origin.y, zone.softness)
 		_calm_count += 1
+	for i in range(_calm_count, MAX_CALM_ZONES):
+		_calm_x[i] = Vector4.ZERO
+		_calm_z[i] = Vector4.ZERO
+	# zones rarely move: send them only when something changed
+	if _calm_x == _calm_sent_x and _calm_z == _calm_sent_z:
+		return
+	_calm_sent_x = _calm_x.duplicate()
+	_calm_sent_z = _calm_z.duplicate()
 	_mat.set_shader_parameter("calm_row_x", _calm_x)
 	_mat.set_shader_parameter("calm_row_z", _calm_z)
 	_mat.set_shader_parameter("calm_count", _calm_count)
 
 
 ## Packs the points of every WaterTrail for the shader, oldest first: x, z, age 0-1 and the
-## half width there (the wake widens as it ages). The first point of each trail has a negative
-## width: the shader doesn't join it to the last point of the trail before. A moving trail also
-## gets its object's current position as the newest point, so the wake starts right behind it.
+## half width there (the wake widens as it ages). A moving trail also gets its object's
+## current position as the newest point, so the wake starts right behind it. For each trail
+## the shader also gets where its points end and the rectangle around the wake.
 func _push_trails() -> void:
 	_trail.resize(MAX_TRAIL_POINTS)
+	_trail_end.resize(MAX_TRAILS)
+	_trail_bounds.resize(MAX_TRAILS)
 	var count := 0
+	var trails := 0
 	for node in get_tree().get_nodes_in_group(WaterTrail.GROUP):
 		var trail := node as WaterTrail
-		if trail == null or not trail.is_visible_in_tree():
+		if trail == null or not trail.is_visible_in_tree() or trails >= MAX_TRAILS:
 			continue
 		var first := count
 		for q in trail.points:
@@ -238,10 +269,27 @@ func _push_trails() -> void:
 			var p := trail.global_position
 			_trail[count] = Vector4(p.x, p.z, 0.0, trail.width)
 			count += 1
-		if count > first:
-			_trail[first].w = -_trail[first].w
+		if count - first < 2:
+			count = first  # a single point draws nothing
+			continue
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for i in range(first, count):
+			var q := _trail[i]
+			var reach := q.w * 1.2  # as far as the shader draws around a point
+			lo = lo.min(Vector2(q.x - reach, q.y - reach))
+			hi = hi.max(Vector2(q.x + reach, q.y + reach))
+		_trail_end[trails] = count
+		_trail_bounds[trails] = Vector4(lo.x, lo.y, hi.x, hi.y)
+		trails += 1
+	# no wakes now and none last frame: nothing to send
+	if trails == 0 and _trail_count == 0:
+		return
+	_trail_count = trails
 	_mat.set_shader_parameter("trail_points", _trail)
-	_mat.set_shader_parameter("trail_count", count)
+	_mat.set_shader_parameter("trail_end", _trail_end)
+	_mat.set_shader_parameter("trail_bounds", _trail_bounds)
+	_mat.set_shader_parameter("trail_count", trails)
 
 
 ## Phase of wave i at the flat point p: k * (distance along the wave direction) - speed * time.

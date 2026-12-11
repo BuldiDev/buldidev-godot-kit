@@ -64,7 +64,7 @@ Each `CalmZone` is a disc; scale it on X and Z for an ellipse. `water.gd` sends 
 
 ## 5. Floating objects
 
-Read the water height every frame (in `_process`: on screens faster than 60 Hz `_physics_process` makes moving objects stutter, unless physics interpolation is on):
+Read the water height every physics tick:
 
 ```gdscript
 var h: float = $Water.get_height(global_position)
@@ -72,9 +72,10 @@ var h: float = $Water.get_height(global_position)
 
 `demo/floater.gd` is a full example: it follows the height, tilts with the slope and gets cheaper far from the camera:
 
-- beyond `far_distance` it reads the water once every `far_every` frames and stops tilting;
+- it reads the water in `_physics_process` (60 Hz) and moves towards it in `_process`, so it stays smooth on 144 Hz screens without reading the water more often;
+- beyond `far_distance` it reads the water once every `far_every` ticks and stops tilting;
 - `get_height()` uses 2 steps instead of 6;
-- floaters start their frame count at random, so the far ones don't all update on the same frame.
+- floaters start their tick count at random, so the far ones don't all read the water on the same tick.
 
 ### Wakes
 
@@ -168,7 +169,9 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 - Shallow color, clear water and shore foam need something behind the water in the depth buffer (sea floor, terrain).
 - Floating objects and wakes follow the surface you see: the wake is measured where the waves have pushed the water, not on the flat grid.
 - Max 64 calm zones. Change `MAX_CALM_ZONES` in both `water.gd` and `water.gdshader`.
-- Max 128 trail points, all wakes together (`MAX_TRAIL_POINTS`, same two files). Every water pixel checks them all: keep `spacing` around 1 m and `lifetime` short with many boats.
+- Max 16 wakes and 128 points all together (`MAX_TRAILS`, `MAX_TRAIL_POINTS`, same two files). Only the water inside the rectangle around a wake checks its points; keep `spacing` around 1 m and `lifetime` short with many boats.
+- Calm zones and wakes are sent to the shader only when they change, and whether the camera is underwater is worked out once per frame on the CPU.
+- On low settings use a lighter grid, e.g. `set_grid(64, 5)`: about a quarter of the vertices of the default 128 x 6.
 - With hundreds of floating objects, call `get_height()` with fewer steps (e.g. 2), as `floater.gd` does.
 - Light shafts cost volumetric fog: turn them off on low settings, the rest of the underwater look stays.
 

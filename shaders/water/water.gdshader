@@ -144,11 +144,18 @@ uniform float hull_top = 0.8;
 // Wakes left by WaterTrail nodes, all trails one after the other, oldest point first:
 //   trail_points.xy = position on the XZ plane
 //   trail_points.z  = age, 0 = just left, 1 = faded away
-//   trail_points.w  = half width of the wake there (m); negative on the first point of a
-//                     trail, so it isn't joined to the last point of the trail before
+//   trail_points.w  = half width of the wake there (m)
+// Per trail: trail_end = index after its last point (it starts where the one before ends),
+// trail_bounds = the rectangle that holds the whole wake (min x, min z, max x, max z). Pixels
+// outside the rectangle skip the trail, so most of the sea doesn't pay for the wakes.
 const int MAX_TRAIL_POINTS = 128;  // same as OceanWater.MAX_TRAIL_POINTS
+const int MAX_TRAILS = 16;         // same as OceanWater.MAX_TRAILS
 uniform vec4 trail_points[MAX_TRAIL_POINTS];
+uniform int trail_end[MAX_TRAILS];
+uniform vec4 trail_bounds[MAX_TRAILS];
 uniform int trail_count = 0;
+// Whether the camera is below the surface, worked out once per frame by OceanWater.
+uniform bool camera_below_water = false;
 group_uniforms;
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
@@ -267,20 +274,6 @@ vec3 wave_offset(vec2 p, float dist) {
 	return o;
 }
 
-// Water height at a world point (x, z), without distance fading. Same math as
-// OceanWater.get_height().
-// Problem: the waves move points sideways, so the water above `target` is NOT the flat point
-// at `target`, but some other flat point that the waves pushed there. We search for it:
-// guess p = target, see where the waves move it, correct the guess by the error, repeat.
-// After a few steps p lands on target and its height is the answer.
-float water_height(vec2 target) {
-	vec2 p = target;
-	for (int i = 0; i < 6; i++) {  // like OceanWater.INVERSION_STEPS
-		p = target - wave_offset(p, 0.0).xz;
-	}
-	return wave_offset(p, 0.0).y;
-}
-
 // For the flat point p, returns the surface normal (for lighting) and two outputs:
 //   squeeze = how compressed the surface is (1 = flat, towards 0 where a crest folds)
 //   rise    = how high the point is lifted (used for the light shining through crests)
@@ -346,27 +339,34 @@ float foam_pattern(float amount, float pattern) {
 vec2 trail_wake(vec2 p, float pattern) {
 	float foam = 0.0;
 	float churn = 0.0;
-	for (int i = 1; i < trail_count; i++) {
-		vec4 b = trail_points[i];
-		if (b.w < 0.0) {
-			continue;  // first point of a new trail
+	int start = 0;
+	for (int k = 0; k < trail_count; k++) {
+		int end = trail_end[k];
+		vec4 box = trail_bounds[k];
+		if (any(lessThan(p, box.xy)) || any(greaterThan(p, box.zw))) {
+			start = end;
+			continue;  // far from this wake
 		}
-		vec4 a = trail_points[i - 1];
-		vec2 ab = b.xy - a.xy;
-		float t = clamp(dot(p - a.xy, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-		float d = distance(p, a.xy + ab * t);
-		float w = mix(abs(a.w), b.w, t);
-		if (d > w * 1.2) {
-			continue;
+		for (int i = start + 1; i < end; i++) {
+			vec4 b = trail_points[i];
+			vec4 a = trail_points[i - 1];
+			vec2 ab = b.xy - a.xy;
+			float t = clamp(dot(p - a.xy, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+			float d = distance(p, a.xy + ab * t);
+			float w = mix(a.w, b.w, t);
+			if (d > w * 1.2) {
+				continue;
+			}
+			float age = mix(a.z, b.z, t);
+			float life = 1.0 - age;
+			// arms: a line on each side that wobbles with the foam pattern
+			float arm = 1.0 - smoothstep(w * 0.1, w * 0.3, abs(d - w * (0.8 + (pattern - 0.5) * 0.3)));
+			// middle: thick foam right behind, it breaks up as it ages
+			float middle = (1.0 - smoothstep(w * 0.3, w * 0.75, d)) * life;
+			foam = max(foam, max(foam_pattern(arm * sqrt(life), pattern), foam_pattern(middle, pattern)));
+			churn = max(churn, (1.0 - smoothstep(w * 0.5, w * 1.1, d)) * life);
 		}
-		float age = mix(a.z, b.z, t);
-		float life = 1.0 - age;
-		// arms: a line on each side that wobbles with the foam pattern
-		float arm = 1.0 - smoothstep(w * 0.1, w * 0.3, abs(d - w * (0.8 + (pattern - 0.5) * 0.3)));
-		// middle: thick foam right behind, it breaks up as it ages
-		float middle = (1.0 - smoothstep(w * 0.3, w * 0.75, d)) * life;
-		foam = max(foam, max(foam_pattern(arm * sqrt(life), pattern), foam_pattern(middle, pattern)));
-		churn = max(churn, (1.0 - smoothstep(w * 0.5, w * 1.1, d)) * life);
+		start = end;
 	}
 	return vec2(foam, churn);
 }
@@ -420,8 +420,7 @@ void fragment() {
 		// camera is below the surface right where it stands is enough: with the camera above the
 		// water but lower than a far crest (a boat in a trough) the back of that crest would
 		// pass a test against the fragment height and get drawn dark.
-		vec3 cam = CAMERA_POSITION_WORLD;
-		if (cam.y > MODEL_MATRIX[3].y + water_height(cam.xz)) {
+		if (!camera_below_water) {
 			discard;
 		}
 		// Ripples from below too: the same two scrolling layers of the normal map as on top.
