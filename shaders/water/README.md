@@ -1,6 +1,6 @@
 # Water
 
-Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects and an underwater look with light shafts, caustics and bubbles. From the game I'm working on.
+Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and an underwater look with light shafts, caustics and bubbles. From the game I'm working on.
 
 ![Water demo](screenshot.jpg)
 
@@ -46,10 +46,11 @@ Works with Forward+, Mobile and Compatibility. The underwater light shafts need 
 
 ## 3. Color, foam and light
 
-- **Color**: the depth buffer tells how much water the camera looks through. Shallow is turquoise and shows the floor, deep is blue.
-- **Foam**: on steep crests, in bands along the shore and around objects touching the water.
-- **Light**: crest glow toward the sun, sky reflection, sparkles from a scrolling normal map.
-- **From below**: rippled surface, the world above bent inside Snell's window, the water mirrored outside it.
+- **Color**: the depth buffer tells how much water the camera looks through. Shallow is turquoise, deep is blue, with soft blotches so the open sea isn't one flat color.
+- **Clear water**: the floor shows through for several meters, bent a little by the ripples and tinted more and more with the water color as it gets deeper.
+- **Foam**: on steep crests, a line along the beach, around objects touching the water and in the wakes of moving objects.
+- **Light**: crest glow toward the sun, sky reflection, sharp sun glint, sparkles from a scrolling normal map.
+- **From below**: rippled surface, the world above bent inside Snell's window, the water mirrored outside it, crest foam and wakes as pale patches.
 
 [↑ Contents](#contents)
 
@@ -63,7 +64,7 @@ Each `CalmZone` is a disc; scale it on X and Z for an ellipse. `water.gd` sends 
 
 ## 5. Floating objects
 
-Read the water height every physics tick:
+Read the water height every frame (in `_process`: on screens faster than 60 Hz `_physics_process` makes moving objects stutter, unless physics interpolation is on):
 
 ```gdscript
 var h: float = $Water.get_height(global_position)
@@ -71,9 +72,13 @@ var h: float = $Water.get_height(global_position)
 
 `demo/floater.gd` is a full example: it follows the height, tilts with the slope and gets cheaper far from the camera:
 
-- beyond `far_distance` it reads the water once every `far_every` ticks and stops tilting;
+- beyond `far_distance` it reads the water once every `far_every` frames and stops tilting;
 - `get_height()` uses 2 steps instead of 6;
-- floaters start their tick count at random, so the far ones don't all update on the same frame.
+- floaters start their frame count at random, so the far ones don't all update on the same frame.
+
+### Wakes
+
+Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, at its stern. While it moves it drops a point every `spacing` meters; `water.gd` sends the points to the shader, which draws foam along them: two sharp arms on the sides and churned, lighter water in the middle, widening and breaking up as it ages. No textures or particles. The demo boat (`demo/boat.gd`) sails in a circle with one.
 
 [↑ Contents](#contents)
 
@@ -88,14 +93,15 @@ var h: float = $Water.get_height(global_position)
 - **Bubbles**: particles drawn as small spheres of air: clear in the middle, lit on the rim, with a highlight towards the sun. They wobble as they rise.
 - **Vignette**: darker screen edges.
 
-For sharp shafts raise the volumetric fog resolution in Project Settings > Rendering > Environment > Volumetric Fog (the demo uses `volume_size` 128 and `volume_depth` 96). Caustics on the sea floor come from `demo/sand.gdshader`; use it or copy its caustics into your terrain shader.
+For sharp shafts raise the volumetric fog resolution in Project Settings > Rendering > Environment > Volumetric Fog (the demo uses `volume_size` 128 and `volume_depth` 96). Caustics on the sea floor come from `demo/sand.gdshader`. They are extra sunlight, added in its `light()` function: they take the sun's color and strength and vanish in shadow, on slopes facing away from the sun and at night. To use them on your terrain, copy the caustic lines from its `fragment()` and its `light()` function.
 
 [↑ Contents](#contents)
 
 ## 7. The demo scene
 
-- Sea floor with caustics (`demo/sand.gdshader`) and a calm zone.
+- A sand island and sea floor (Godot primitives) with caustics and seaweed patches (`demo/sand.gdshader`), and a calm zone around the island.
 - A crate, a barrel and a buoy floating in the calm zone.
+- A boat sailing around the island, leaving a wake.
 - An `AnimationPlayer` flying the camera above and below the water.
 
 [↑ Contents](#contents)
@@ -106,10 +112,12 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 
 | Property | |
 |---|---|
+| `sea_state` | Calm, Lively or Rough: sets `waves` in one go. Custom keeps your own. |
 | `waves` | Up to 8: `x` direction (deg), `y` wavelength (m), `z` height (m), `w` steepness 0-1. Keep total steepness under 1. |
 | `finest_step`, `cells_per_level`, `levels` | Grid density and ring count. `set_grid()` changes them at runtime. |
 | `horizon_distance` | How far the flat border goes. |
 | `sun` | Light used for glint, sparkles, crest glow and the underwater shafts. |
+| `animate_in_editor` | Waves move in the editor too. |
 | `set_hull()` | Hides the water inside a boat hull. |
 
 **CalmZone**
@@ -118,6 +126,16 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 |---|---|
 | `calm` | 0 = no effect, 1 = flat at the center. |
 | `softness` | How much of the radius fades back to full waves. |
+
+**WaterTrail** (`water_trail.gd`)
+
+| Property | |
+|---|---|
+| `lifetime` | Seconds the wake stays on the water. |
+| `width` | Half width right behind the object (m). |
+| `spread` | How much wider it gets as it ages (1 = twice as wide). |
+| `spacing` | Meters between points: lower = smoother curves, more points. |
+| `min_speed` | Below this speed (m/s) no wake is left. |
 
 **Underwater**
 
@@ -129,14 +147,28 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | `margin` | How far below the surface the camera must be to count as underwater. |
 | `shafts_depth` | Height of the light shafts box, relative to the water. |
 
-The shader uniforms (colors, foam, light, ripples, underside, shafts, bubbles) are commented in each `.gdshader`.
+**Water material** (`water.gdshader`), in groups in the inspector:
+
+| Group | |
+|---|---|
+| Color | Shallow and deep color, how many flat steps between them (`color_steps`), pale strip along the beach, glow of shallow water, large blotches (`color_patches`), darkening far away. |
+| Transparency | How far you see the floor (`depth_fade_distance`), its tint and how much the water covers it in the shallows. |
+| Light | Wave shading, light through the crests, sky reflection, sun glint (smaller `sun_glint_size` = glossier), sparkles. |
+| Ripples | Wind direction and the small scrolling ripples. |
+| Foam | Color, pattern, foam on crests, line around objects, line on the beach. Wakes use the same pattern. |
+| Underside | The surface seen from below, and how much foam shows through it (`underside_foam`). |
+| Set_by_OceanWater | Written by the script every frame: leave it. |
+
+Values almost nobody changes are constants under "Fixed values" in the shader. The underwater shaders (shafts, bubbles, vignette) are commented in their `.gdshader`.
 
 [↑ Contents](#contents)
 
 ## 9. Notes and performance
 
-- Shallow color and shore foam need something behind the water in the depth buffer (sea floor, terrain).
+- Shallow color, clear water and shore foam need something behind the water in the depth buffer (sea floor, terrain).
+- Floating objects and wakes follow the surface you see: the wake is measured where the waves have pushed the water, not on the flat grid.
 - Max 64 calm zones. Change `MAX_CALM_ZONES` in both `water.gd` and `water.gdshader`.
+- Max 128 trail points, all wakes together (`MAX_TRAIL_POINTS`, same two files). Every water pixel checks them all: keep `spacing` around 1 m and `lifetime` short with many boats.
 - With hundreds of floating objects, call `get_height()` with fewer steps (e.g. 2), as `floater.gd` does.
 - Light shafts cost volumetric fog: turn them off on low settings, the rest of the underwater look stays.
 
@@ -147,9 +179,10 @@ The shader uniforms (colors, foam, light, ripples, underside, shafts, bubbles) a
 | Path | |
 |---|---|
 | `water.tscn`, `water.gd`, `water.gdshader` | The ocean. |
+| `water_trail.gd` | Wake behind a moving object. |
 | `calm_zone/` | Calm zone scene and script. |
 | `underwater/` | Underwater scene, script, environment, shafts, bubbles and vignette shaders. |
-| `demo/` | Demo scene, floater, sand shader. |
+| `demo/` | Demo scene, floater, boat, sand shader. |
 
 [↑ Contents](#contents)
 

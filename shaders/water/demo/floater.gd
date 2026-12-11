@@ -9,7 +9,7 @@ extends Node3D
 @export var sample_radius: float = 0.8
 ## How quickly it follows the water (higher = stiffer).
 @export var follow_speed: float = 6.0
-## Beyond this distance from the camera (m) it only updates every far_every physics ticks,
+## Beyond this distance from the camera (m) it only updates every far_every frames,
 ## with a single height sample and no tilt.
 @export var far_distance: float = 40.0
 @export var far_every: int = 6
@@ -17,7 +17,7 @@ extends Node3D
 @export_range(1, 6) var height_steps: int = 2
 
 var _water_y: float
-## Random start so far floaters don't all update on the same tick.
+## Random start so far floaters don't all update on the same frame.
 var _tick: int = randi()
 
 
@@ -25,7 +25,9 @@ func _ready() -> void:
 	_water_y = global_position.y
 
 
-func _physics_process(delta: float) -> void:
+# Every drawn frame, not every physics tick: physics runs at 60 Hz, and on a faster screen
+# (120, 144, 165 Hz) a moving object would stand still for a frame or two and then jump.
+func _process(delta: float) -> void:
 	if water == null:
 		return
 	var p := global_position
@@ -43,4 +45,6 @@ func _physics_process(delta: float) -> void:
 	var normal := Vector3(-hx, 2.0 * sample_radius, -hz).normalized()
 	global_position.y = lerpf(p.y, _water_y, t)
 	var target := Basis(Quaternion(Vector3.UP, normal)) * Basis(Vector3.UP, rotation.y)
-	global_basis = global_basis.slerp(target.orthonormalized(), t)
+	# orthonormalized: frame after frame the small rounding errors pile up, and slerp refuses a
+	# basis that is no longer a pure rotation (the object would snap round for a moment)
+	global_basis = global_basis.orthonormalized().slerp(target.orthonormalized(), t)

@@ -8,7 +8,9 @@ extends Node3D
 ##    dense close and coarser far away, and moves it with the camera.
 ## 2. Turns the `waves` you set in the inspector into the numbers the shader needs and sends
 ##    them, together with the time and every CalmZone, to the shader each frame.
-## 3. Answers get_height(): the water height at any point, computed with the same wave math
+## 3. Sends the wakes of every WaterTrail (water_trail.gd) to the shader, which draws them
+##    as foam.
+## 4. Answers get_height(): the water height at any point, computed with the same wave math
 ##    as the shader, so a floating object sits exactly on the water you see.
 ##
 ## Words used here (see also the top of water.gdshader):
@@ -31,6 +33,18 @@ const MAX_CALM_ZONES := 64
 const INVERSION_STEPS := 6
 ## Group every CalmZone joins on its own.
 const CALM_ZONE_GROUP := &"calm_zone"
+## Trail points the shader can read, all trails together (MAX_TRAIL_POINTS in water.gdshader).
+const MAX_TRAIL_POINTS := 128
+
+## Waves of each sea state (same format as `waves`): Calm, Lively, Rough.
+const SEA_STATES: Array[Array] = [
+	[Vector4(30.0, 24.0, 0.14, 0.16), Vector4(75.0, 14.0, 0.09, 0.14), Vector4(-15.0, 8.0, 0.05, 0.12),
+			Vector4(125.0, 5.0, 0.025, 0.1)],
+	[Vector4(30.0, 32.0, 0.45, 0.28), Vector4(75.0, 19.0, 0.28, 0.24), Vector4(-15.0, 11.0, 0.16, 0.2),
+			Vector4(125.0, 7.0, 0.08, 0.14), Vector4(50.0, 4.5, 0.04, 0.1)],
+	[Vector4(30.0, 48.0, 1.1, 0.3), Vector4(65.0, 28.0, 0.65, 0.26), Vector4(-10.0, 16.0, 0.35, 0.2),
+			Vector4(115.0, 9.0, 0.16, 0.12), Vector4(45.0, 5.5, 0.07, 0.08)],
+]
 
 ## Grid step in the ring closest to the camera (m).
 @export var finest_step: float = 0.5
@@ -40,6 +54,13 @@ const CALM_ZONE_GROUP := &"calm_zone"
 @export var levels: int = 6
 ## How far the flat border past the last ring goes (m), out to the horizon.
 @export var horizon_distance: float = 1500.0
+## Sea state: picks a ready set of `waves` in one go (Custom = keep your own).
+## Choosing one overwrites `waves`; change them afterwards to fine tune.
+@export_enum("Custom", "Calm", "Lively", "Rough") var sea_state: int = 2:
+	set(value):
+		sea_state = value
+		if value > 0:
+			waves = Array(SEA_STATES[value - 1], TYPE_VECTOR4, &"", null)
 ## Summed waves, at most MAX_WAVES: x = direction in degrees on the XZ plane, y = wavelength
 ## (m), z = height (m), w = steepness 0-1 (how sharp the crest gets). Keep the sum of the
 ## steepness values below 1, or where crests add up they fold into loops.
@@ -56,6 +77,8 @@ const CALM_ZONE_GROUP := &"calm_zone"
 			_push_waves()
 ## Light the sun glint, sparkles and crest glow follow. Empty = keep the shader's sun_direction.
 @export var sun: DirectionalLight3D
+## Waves move in the editor too, not only in the game.
+@export var animate_in_editor: bool = true
 
 @onready var surface: MeshInstance3D = $Surface
 
@@ -71,6 +94,8 @@ var _size: Array[Vector2] = []
 var _calm_x := PackedVector4Array()
 var _calm_z := PackedVector4Array()
 var _calm_count: int = 0
+## Trail points for the shader, see the trail uniforms in water.gdshader.
+var _trail := PackedVector4Array()
 
 
 func _ready() -> void:
@@ -102,17 +127,20 @@ func _notification(what: int) -> void:
 		return
 	if what == NOTIFICATION_EDITOR_PRE_SAVE:
 		surface.mesh = null
+		# the editor clock is not saved either
+		_mat.set_shader_parameter("time", 0.0)
 	elif what == NOTIFICATION_EDITOR_POST_SAVE:
 		surface.mesh = _build_mesh()
 
 
 func _process(delta: float) -> void:
 	_push_calm_zones()
+	_push_trails()
 	if sun:
 		# a DirectionalLight3D shines along its -Z: +Z points towards the sun
 		_mat.set_shader_parameter("sun_direction", sun.global_basis.z.normalized())
 	var camera := _editor_camera() if Engine.is_editor_hint() else get_viewport().get_camera_3d()
-	if not Engine.is_editor_hint():
+	if animate_in_editor or not Engine.is_editor_hint():
 		wave_time += delta
 		_mat.set_shader_parameter("time", wave_time)
 	if camera:
@@ -186,6 +214,34 @@ func _push_calm_zones() -> void:
 	_mat.set_shader_parameter("calm_row_x", _calm_x)
 	_mat.set_shader_parameter("calm_row_z", _calm_z)
 	_mat.set_shader_parameter("calm_count", _calm_count)
+
+
+## Packs the points of every WaterTrail for the shader, oldest first: x, z, age 0-1 and the
+## half width there (the wake widens as it ages). The first point of each trail has a negative
+## width: the shader doesn't join it to the last point of the trail before. A moving trail also
+## gets its object's current position as the newest point, so the wake starts right behind it.
+func _push_trails() -> void:
+	_trail.resize(MAX_TRAIL_POINTS)
+	var count := 0
+	for node in get_tree().get_nodes_in_group(WaterTrail.GROUP):
+		var trail := node as WaterTrail
+		if trail == null or not trail.is_visible_in_tree():
+			continue
+		var first := count
+		for q in trail.points:
+			if count >= MAX_TRAIL_POINTS:
+				break
+			var age := trail.age_of(q.w)
+			_trail[count] = Vector4(q.x, q.z, age, trail.width * (1.0 + trail.spread * age))
+			count += 1
+		if trail.is_moving() and count < MAX_TRAIL_POINTS and count > first:
+			var p := trail.global_position
+			_trail[count] = Vector4(p.x, p.z, 0.0, trail.width)
+			count += 1
+		if count > first:
+			_trail[first].w = -_trail[first].w
+	_mat.set_shader_parameter("trail_points", _trail)
+	_mat.set_shader_parameter("trail_count", count)
 
 
 ## Phase of wave i at the flat point p: k * (distance along the wave direction) - speed * time.

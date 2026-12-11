@@ -6,7 +6,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 
 | Section | Piece | |
 |---|---|---|
-| [shaders](shaders/) | [Water](shaders/water/) | Stylized ocean, calm zones, floating objects, underwater look. [Guide](shaders/water/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
+| [shaders](shaders/) | [Water](shaders/water/) | Stylized ocean, calm zones, floating objects with wakes, underwater look. [Guide](shaders/water/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
 | [systems](systems/) | | coming soon |
 | [tools](tools/) | | coming soon |
 
@@ -20,7 +20,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 
 *The island and sea life in the screenshots are from [Aquatic Animal Models](https://rkuhlf-assets.itch.io/aquatic-animal-models) by Riley and are not included.*
 
-Gerstner waves, calm zones near the coast, floating objects, underwater light shafts, caustics and bubbles. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
+Gerstner waves, clear water, calm zones near the coast, floating objects with foam wakes, underwater light shafts, caustics and bubbles. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
 
 ## How to use
 

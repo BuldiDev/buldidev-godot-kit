@@ -18,13 +18,92 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_lambert, specular_toon;
 
-// Direction the sun shines FROM (normalized). water.gd copies it from its `sun` light.
-uniform vec3 sun_direction = vec3(0.4, 0.6, 0.7);
-// Wind on the XZ plane: ripples and foam drift this way.
-uniform vec2 wind_direction = vec2(1.0, 0.3);
+// Settings in the inspector, in groups. Values that almost nobody changes are constants
+// further down (see "Fixed values").
 
-// --- Waves (Gerstner) ---
-// Written by water.gd from its `waves` array, one entry per wave:
+group_uniforms Color;
+// Shallow water (right above the sea floor) and deep water. The mix uses the meters of water
+// the view ray crosses before hitting the floor: after depth_color_distance only a third of the
+// shallow color is left. Using the view ray (not the vertical depth) makes water seen at a
+// grazing angle look deep too, so underwater island walls don't stand out as columns.
+uniform vec3 albedo : source_color = vec3(0.0, 0.78, 0.8);
+uniform vec3 deep_color : source_color = vec3(0.02, 0.3, 0.66);
+uniform float depth_color_distance = 5.0;
+// Stylized look: the shallow-to-deep mix jumps in this many flat steps instead of a long
+// gradient (0 = smooth).
+uniform int color_steps = 2;
+// Very shallow water along the beach: a pale aqua strip where the sea floor is closer than
+// shore_color_depth meters (vertical, so it follows the coastline).
+uniform vec3 shore_color : source_color = vec3(0.45, 0.97, 0.88);
+uniform float shore_color_depth = 1.2;
+// Shallow water glows a little, as if lit from the sand below
+uniform float shallow_glow : hint_range(0.0, 1.0) = 0.35;
+// Patches: the deep color comes and goes in large blotches, so the sea isn't one flat blue
+uniform float color_patches : hint_range(0.0, 1.0) = 0.3;
+uniform float color_patch_size = 22.0; // meters
+// Darker far from the camera
+uniform float dark_strength : hint_range(0.0, 1.0) = 0.5;
+
+group_uniforms Transparency;
+// Sea floor seen through the water: fades exponentially with the meters of water crossed
+// (after depth_fade_distance a third is still visible) and gets a turquoise tint.
+uniform float depth_fade_distance = 8.0;
+uniform vec3 shallow_tint : source_color = vec3(0.55, 0.95, 0.9);
+// Opacity in shallow water: there you see the floor, in deep water it turns opaque
+uniform float shallow_opacity : hint_range(0.0, 1.0) = 0.1;
+
+group_uniforms Light;
+// How much the waves tilt the lighting: 0 = flat water, 1 = true slope
+uniform float wave_shading : hint_range(0.0, 1.0) = 0.6;
+// Light shining through the crests: stronger when looking towards the sun
+uniform vec3 sss_color : source_color = vec3(0.2, 0.75, 0.7);
+uniform float sss_strength : hint_range(0.0, 2.0) = 0.6;
+// Sky reflection at grazing angles and the sun's glint (smaller size = glossier)
+uniform vec3 sky_reflection_color : source_color = vec3(0.78, 0.93, 0.98);
+uniform float sky_reflection : hint_range(0.0, 1.0) = 0.45;
+uniform float sun_glint_size : hint_range(0.0, 1.0) = 0.05;
+uniform float sun_glint : hint_range(0.0, 1.0) = 0.7;
+// Sparkles: spots where the ripples reflect the sun straight into the camera
+uniform float sparkle_strength : hint_range(0.0, 2.0) = 0.9;
+
+group_uniforms Ripples;
+// Small ripples: a normal map scrolling with the wind, in two layers
+uniform vec2 wind_direction = vec2(1.0, 0.3); // ripples and foam drift this way
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float detail_scale = 0.08;     // repeats per meter
+uniform float detail_speed = 0.03;     // scroll (repeats per second)
+uniform float detail_strength : hint_range(0.0, 2.0) = 0.55;
+
+group_uniforms Foam;
+uniform vec3 foam_color : source_color = vec3(1.0, 1.0, 1.0);
+uniform float foam_glow : hint_range(0.0, 3.0) = 0.15;
+// Foam pattern (a cell network): the amount decides how much of the pattern fills in
+uniform sampler2D foam_texture : filter_linear_mipmap, repeat_enable;
+uniform float foam_scale = 0.35;        // repeats per meter
+uniform float foam_speed = 0.04;        // pattern drift
+// On crests: where the surface gets squeezed (1 = flat, 0 = crest folding over)
+uniform float crest_foam_start : hint_range(0.0, 1.0) = 0.2;
+uniform float crest_foam_end : hint_range(0.0, 1.0) = 0.6;
+// Contact: white line where the water touches objects (m); it grows when a crest passes
+uniform float contact_foam_size = 0.35;
+// Thin white line where the water meets the beach (m of water depth)
+uniform float shore_wash_depth = 0.12;
+
+group_uniforms Underside;
+// Surface seen from below: inside Snell's window (a ~48° cone above the camera) you see the
+// world outside, outside the cone the water reflects itself (total internal reflection).
+uniform vec3 underside_sky_color : source_color = vec3(0.55, 0.85, 0.95);
+uniform vec3 underside_deep_color : source_color = vec3(0.03, 0.24, 0.42);
+uniform float underside_sun : hint_range(0.0, 8.0) = 3.0;  // sun spot seen from below
+uniform float underside_ripple : hint_range(0.0, 2.0) = 0.6; // ripple bumps seen from below
+// foam seen from below: crests and wakes show as soft light patches (0 = hidden)
+uniform float underside_foam : hint_range(0.0, 1.0) = 0.3;
+
+// Everything below is written by OceanWater (water.gd): don't edit it in the material.
+group_uniforms Set_by_OceanWater;
+// Direction the sun shines FROM (normalized), copied from the `sun` light.
+uniform vec3 sun_direction = vec3(0.4, 0.6, 0.7);
+// Waves (Gerstner), one entry per wave of the `waves` array:
 //   wave_shape.xy = direction on the XZ plane (unit vector)
 //   wave_shape.z  = k, the wave number = 2*PI / wavelength (how many radians per meter)
 //   wave_shape.w  = angular speed = sqrt(9.8 * k): long waves travel faster, like on real water
@@ -35,10 +114,6 @@ uniform vec4 wave_shape[MAX_WAVES];
 uniform vec2 wave_size[MAX_WAVES];
 uniform int wave_count = 0;
 uniform float time = 0.0;
-// Each wave fades out between these two distances from the camera, counted in wavelengths:
-// far away the grid is coarse and short waves would flicker. Visual only: the real heights
-// still come from OceanWater.get_height().
-uniform vec2 wave_fade_wavelengths = vec2(6.0, 12.0);
 // Calm zones (CalmZone nodes, usually around coasts): inside them the waves get lower.
 // A zone is a disc that can be moved, rotated and stretched into an ellipse. To test if a
 // point is inside, water.gd sends the inverse of the zone's transform: it turns a world (x, z)
@@ -53,98 +128,11 @@ const int MAX_CALM_ZONES = 64;  // same as OceanWater.MAX_CALM_ZONES
 uniform vec4 calm_row_x[MAX_CALM_ZONES];
 uniform vec4 calm_row_z[MAX_CALM_ZONES];
 uniform int calm_count = 0;
-// How much the waves tilt the lighting: 0 = flat water, 1 = true slope
-uniform float wave_shading : hint_range(0.0, 1.0) = 0.6;
-
-// --- Color ---
-// Shallow water (right above the sea floor) and deep water. The mix uses the meters of water
-// the view ray crosses before hitting the floor: after depth_color_distance only a third of the
-// shallow color is left. Using the view ray (not the vertical depth) makes water seen at a
-// grazing angle look deep too, so underwater island walls don't stand out as columns.
-uniform vec3 albedo : source_color = vec3(0.18, 0.85, 0.92);
-uniform vec3 deep_color : source_color = vec3(0.03, 0.42, 0.6);
-uniform float depth_color_distance = 5.0;
-
-// Sea floor seen through the water: fades exponentially with the meters of water crossed
-// (after depth_fade_distance a third is still visible) and gets a turquoise tint.
-uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
-uniform sampler2D depth_texture : hint_depth_texture;
-uniform float depth_fade_distance = 3.0;
-uniform vec3 shallow_tint : source_color = vec3(0.55, 0.95, 0.9);
-// Opacity in shallow water: there you see the floor, in deep water it turns opaque
-uniform float shallow_opacity : hint_range(0.0, 1.0) = 0.4;
-
-// Light shining through the crests: stronger when looking towards the sun
-uniform vec3 sss_color : source_color = vec3(0.2, 0.75, 0.7);
-uniform float sss_strength : hint_range(0.0, 2.0) = 0.6;
-uniform float sss_height = 0.6;                      // height above sea level where it's full
-uniform float sss_base : hint_range(0.0, 1.0) = 0.3; // how much shows with the sun behind you
-uniform float sss_power = 3.0;                       // how narrow it is around the sun
-
-// Sky reflection at grazing angles and the sun's glint
-uniform vec3 sky_reflection_color : source_color = vec3(0.78, 0.93, 0.98);
-uniform float sky_reflection : hint_range(0.0, 1.0) = 0.45;
-uniform float sun_glint_size : hint_range(0.0, 1.0) = 0.12;
-uniform float sun_glint : hint_range(0.0, 1.0) = 0.35;
-
-// Small ripples: a normal map scrolling with the wind, in two layers
-uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap, repeat_enable;
-uniform float detail_scale = 0.08;     // repeats per meter
-uniform float detail_speed = 0.03;     // scroll (repeats per second)
-uniform float detail_strength : hint_range(0.0, 2.0) = 0.35;
-uniform float detail_fade_start = 30.0; // far away they fade out, they would flicker
-uniform float detail_fade_end = 120.0;
-
-// Sparkles: spots where the ripples reflect the sun straight into the camera
-uniform float sparkle_roughness : hint_range(0.0, 4.0) = 1.6; // how much the ripples scatter them
-uniform float sparkle_sharpness = 600.0;
-uniform float sparkle_strength : hint_range(0.0, 2.0) = 0.9;
-uniform float sparkle_distance = 90.0; // beyond this they're gone
-
-// --- Foam ---
-uniform vec3 foam_color : source_color = vec3(1.0, 1.0, 1.0);
-uniform float foam_glow : hint_range(0.0, 3.0) = 0.15;
-// Foam pattern (a cell network): the amount decides how much of the pattern fills in
-uniform sampler2D foam_texture : filter_linear_mipmap, repeat_enable;
-uniform float foam_scale = 0.35;        // repeats per meter
-uniform float foam_speed = 0.04;        // pattern drift
-uniform float foam_softness : hint_range(0.001, 0.3) = 0.05;
-// On crests: where the surface gets squeezed (1 = flat, 0 = crest folding over)
-uniform float crest_foam_start : hint_range(0.0, 1.0) = 0.35;
-uniform float crest_foam_end : hint_range(0.0, 1.0) = 0.75;
-// Contact: white line where the water touches objects, with a wobbly edge
-uniform float contact_foam_size = 1.2;
-uniform float foam_edge_scale = 0.3;
-uniform float foam_edge_wobble : hint_range(0.0, 3.0) = 1.0;
-// Shore: bands rolling towards the coast where the sea floor rises
-uniform float shore_band_distance = 4.0; // depth beyond which there are none (m)
-uniform float shore_band_spacing = 1.3;  // meters of depth between two bands
-uniform float shore_band_speed = 0.35;   // bands per second
-uniform float shore_band_width : hint_range(0.0, 1.0) = 0.35;
-
-// Darker with the distance from the camera
-uniform float dark_near = 70.0;
-uniform float dark_far = 300.0;
-uniform float dark_strength : hint_range(0.0, 1.0) = 0.5;
-
-// Surface seen from below: inside Snell's window (a ~48° cone above the camera) you see the
-// world outside, outside the cone the water reflects itself (total internal reflection).
-uniform vec3 underside_sky_color : source_color = vec3(0.55, 0.85, 0.95);
-uniform vec3 underside_deep_color : source_color = vec3(0.03, 0.24, 0.42);
-uniform float snell_window : hint_range(0.0, 1.0) = 0.66; // cosine of the critical angle
-uniform float underside_sun : hint_range(0.0, 8.0) = 3.0;  // sun spot seen from below
-uniform float underside_ripple : hint_range(0.0, 2.0) = 0.6;      // ripple bumps seen from below
-uniform float underside_refraction : hint_range(0.0, 0.1) = 0.03; // how much they bend the view up
-
-// Ring grid info, written by water.gd from the mesh shape:
+// Ring grid info, from the mesh shape:
 //   lod_snap_half  = half the step the mesh jumps by when it follows the camera (m)
 //   lod_half_cells = number of cells from the center of a ring to its edge
 uniform float lod_snap_half = 4.0;
 uniform float lod_half_cells = 64.0;
-// Where a ring starts blending into the coarser one outside (0 = right after the inner
-// edge, 1 = only at the outer edge).
-uniform float lod_morph_start : hint_range(0.0, 0.95) = 0.4;
-
 // Optional boat hull: water is never drawn inside it, even when a wave goes over the side.
 // Set with OceanWater.set_hull(): world-to-hull transform, half width and half length of the
 // inside, where bow and stern narrow to a point, and the height of the side.
@@ -153,6 +141,55 @@ uniform mat4 hull_inverse;
 uniform vec2 hull_half_size = vec2(0.0);
 uniform float hull_taper = 1.5;
 uniform float hull_top = 0.8;
+// Wakes left by WaterTrail nodes, all trails one after the other, oldest point first:
+//   trail_points.xy = position on the XZ plane
+//   trail_points.z  = age, 0 = just left, 1 = faded away
+//   trail_points.w  = half width of the wake there (m); negative on the first point of a
+//                     trail, so it isn't joined to the last point of the trail before
+const int MAX_TRAIL_POINTS = 128;  // same as OceanWater.MAX_TRAIL_POINTS
+uniform vec4 trail_points[MAX_TRAIL_POINTS];
+uniform int trail_count = 0;
+group_uniforms;
+
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D depth_texture : hint_depth_texture;
+
+// --- Fixed values ---
+// Each wave fades out between these two distances from the camera, counted in wavelengths:
+// far away the grid is coarse and short waves would flicker. Visual only: the real heights
+// still come from OceanWater.get_height().
+const vec2 wave_fade_wavelengths = vec2(6.0, 12.0);
+// How blurred the edge between two color steps is (0-1)
+const float color_step_softness = 0.25;
+// Light through the crests: height above sea level where it's full, how much shows with the
+// sun behind you, how narrow it is around the sun
+const float sss_height = 0.6;
+const float sss_base = 0.3;
+const float sss_power = 3.0;
+// Ripples fade out far away, they would flicker
+const float detail_fade_start = 30.0;
+const float detail_fade_end = 120.0;
+// Sparkles: how much the ripples scatter them, how small they are, where they end (m)
+const float sparkle_roughness = 1.6;
+const float sparkle_sharpness = 600.0;
+const float sparkle_distance = 90.0;
+// Foam: edge softness, and the wobble of the contact line (scale and strength)
+const float foam_softness = 0.05;
+const float foam_edge_scale = 0.3;
+const float foam_edge_wobble = 1.0;
+// How much the contact line grows when a crest passes an object
+const float contact_foam_rise = 1.5;
+// Darkening with the distance: starts and ends (m)
+const float dark_near = 70.0;
+const float dark_far = 300.0;
+// Seen from below: cosine of the critical angle, how much the ripples bend the view up
+const float snell_window = 0.66;
+const float underside_refraction = 0.03;
+// How much the ripples bend the floor seen through the water (screen fraction per meter).
+const float floor_refraction = 0.012;
+// Where a ring starts blending into the coarser one outside (0 = right after the inner
+// edge, 1 = only at the outer edge)
+const float lod_morph_start = 0.4;
 
 // Depth buffer differences between renderers: Forward+ and Mobile use reversed Z (0 = far),
 // Compatibility (OpenGL) uses 1 = far and NDC z from -1 to 1.
@@ -279,10 +316,59 @@ vec3 wave_normal(vec2 p, float dist, out float squeeze, out float rise) {
 	return normalize(cross(along_z, along_x));
 }
 
+// Smooth random value 0-1 that changes over about 1 unit of p (value noise).
+float hash12(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+			mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float noise2(vec2 p) {
+	return value_noise(p) * 0.65 + value_noise(p * 2.13 + 17.0) * 0.35;
+}
+
 // Foam is a noise texture (cells). `amount` (0-1) is how much foam we want here: with a
 // small amount only the brightest parts of the texture become foam, with 1 all of it does.
 float foam_pattern(float amount, float pattern) {
 	return smoothstep(1.0 - amount, 1.0 - amount + foam_softness, pattern) * step(0.001, amount);
+}
+
+// Wake at the world point p (x, z): foam (0-1) and how churned the water is (0-1, for a lighter color).
+// For each piece of line between two trail points: how far p is from it, and the age and
+// width there. The wake has two sharp arms along its sides, a churned middle right behind
+// the object, and fades as it ages.
+vec2 trail_wake(vec2 p, float pattern) {
+	float foam = 0.0;
+	float churn = 0.0;
+	for (int i = 1; i < trail_count; i++) {
+		vec4 b = trail_points[i];
+		if (b.w < 0.0) {
+			continue;  // first point of a new trail
+		}
+		vec4 a = trail_points[i - 1];
+		vec2 ab = b.xy - a.xy;
+		float t = clamp(dot(p - a.xy, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+		float d = distance(p, a.xy + ab * t);
+		float w = mix(abs(a.w), b.w, t);
+		if (d > w * 1.2) {
+			continue;
+		}
+		float age = mix(a.z, b.z, t);
+		float life = 1.0 - age;
+		// arms: a line on each side that wobbles with the foam pattern
+		float arm = 1.0 - smoothstep(w * 0.1, w * 0.3, abs(d - w * (0.8 + (pattern - 0.5) * 0.3)));
+		// middle: thick foam right behind, it breaks up as it ages
+		float middle = (1.0 - smoothstep(w * 0.3, w * 0.75, d)) * life;
+		foam = max(foam, max(foam_pattern(arm * sqrt(life), pattern), foam_pattern(middle, pattern)));
+		churn = max(churn, (1.0 - smoothstep(w * 0.5, w * 1.1, d)) * life);
+	}
+	return vec2(foam, churn);
 }
 
 void vertex() {
@@ -363,6 +449,13 @@ void fragment() {
 		float sun_spot = pow(max(dot(to_frag, sun), 0.0), 2000.0) * underside_sun;
 		ALBEDO = vec3(0.0);
 		EMISSION = mix(mirror, outside + underside_sky_color * sun_spot, window);
+		// Foam from below: the same crest foam and wakes as on top, seen through. Light comes
+		// through the bubbles softened and a little blue, so they read as pale patches.
+		float pattern_u = texture(foam_texture, flat_pos * foam_scale + wind_u * foam_speed * TIME).r;
+		float foam_u = foam_pattern(1.0 - smoothstep(crest_foam_start, crest_foam_end, squeeze), pattern_u);
+		foam_u = max(foam_u, trail_wake(world_water.xz, pattern_u).x);
+		vec3 foam_seen = mix(underside_sky_color, foam_color, 0.6) * (0.6 + 0.4 * window);
+		EMISSION = mix(EMISSION, foam_seen, foam_u * underside_foam);
 		ROUGHNESS = 1.0;
 		SPECULAR = 0.0;
 		ALPHA = 1.0;
@@ -390,24 +483,43 @@ void fragment() {
 		float depth_factor = 1.0 - exp(-path / depth_fade_distance);
 
 		// --- Color: turquoise over a shallow floor, blue where it's deep ---
-		vec3 color = mix(albedo, deep_color, 1.0 - exp(-path / depth_color_distance));
-		color *= 1.0 - smoothstep(dark_near, dark_far, cam_dist) * dark_strength;
-		float fresnel = pow(1.0 - clamp(dot(n, view_dir), 0.0, 1.0), 4.0);
-		color = mix(color, sky_reflection_color, fresnel * sky_reflection);
+		float deepness = 1.0 - exp(-path / depth_color_distance);
+		// blotches, only away from the beach
+		deepness = clamp(deepness + (noise2(flat_pos / color_patch_size) - 0.5) * 2.0 * color_patches
+				* smoothstep(0.1, 0.5, deepness), 0.0, 1.0);
+		if (color_steps > 0) {
+			// flat steps: each step keeps its color, the edges blur over color_step_softness
+			float s = deepness * float(color_steps);
+			float edge = smoothstep(1.0 - color_step_softness, 1.0, fract(s));
+			deepness = min((floor(s) + edge) / float(color_steps), 1.0);
+		}
+		vec3 color = mix(albedo, deep_color, deepness);
+		// pale strip along the beach, with a crisp edge
+		color = mix(shore_color, color, smoothstep(shore_color_depth * 0.7, shore_color_depth, vertical_depth));
 
 		// --- Foam ---
 		vec2 foam_drift = wind * foam_speed * TIME;
 		float pattern = texture(foam_texture, flat_pos * foam_scale + foam_drift).r;
+		float edge_noise = texture(foam_texture, flat_pos * foam_edge_scale - foam_drift).r;
 		// on crests that fold over
 		float crest = 1.0 - smoothstep(crest_foam_start, crest_foam_end, squeeze);
-		// bands rolling to the shore
-		float shore = 1.0 - smoothstep(0.0, shore_band_distance, vertical_depth);
-		float band = smoothstep(1.0 - shore_band_width, 1.0, fract(vertical_depth / shore_band_spacing + TIME * shore_band_speed));
-		float foam = foam_pattern(max(crest, band * shore), pattern);
+		// thin line where the water touches the beach
+		float wash = 1.0 - smoothstep(shore_wash_depth * 0.6, shore_wash_depth, vertical_depth);
+		float foam = max(foam_pattern(crest, pattern), wash);
 		// contact foam, with the edge wobbled by the pattern
-		float edge_noise = texture(foam_texture, flat_pos * foam_edge_scale - foam_drift).r;
-		float edge_foam = 1.0 - step(contact_foam_size, water_depth + (edge_noise - 0.5) * foam_edge_wobble);
+		float contact = contact_foam_size * (1.0 + max(rise, 0.0) * contact_foam_rise);
+		float edge_foam = 1.0 - step(contact, water_depth + (edge_noise - 0.5) * foam_edge_wobble);
 		foam = max(foam, edge_foam);
+		// wakes behind moving objects
+		// measured where the water really is, not at the flat point: the waves push the water
+		// sideways by up to a meter, and the wake would slide away from the object that left it
+		vec2 wake = trail_wake(world_water.xz, pattern);
+		foam = max(foam, wake.x);
+		color = mix(color, shore_color, wake.y * 0.45);
+
+		color *= 1.0 - smoothstep(dark_near, dark_far, cam_dist) * dark_strength;
+		float fresnel = pow(1.0 - clamp(dot(n, view_dir), 0.0, 1.0), 4.0);
+		color = mix(color, sky_reflection_color, fresnel * sky_reflection);
 
 		// --- Light through the crests ---
 		vec2 look = -view_dir.xz;
@@ -424,12 +536,18 @@ void fragment() {
 		// How much the water covers: in shallow water you see the tinted floor, in deep water
 		// it disappears into the water color; foam always stays on top
 		float cover = max(mix(shallow_opacity, 1.0, depth_factor), foam);
-		vec3 below = texture(screen_texture, SCREEN_UV).rgb * shallow_tint;
+		// The floor seen through the water: bent a little by the ripples, and tinted by the water,
+		// pale where it's shallow, more and more the water color as the path gets longer
+		vec2 bend = ripple.xz * floor_refraction * near * min(path, 2.0);
+		vec3 below = texture(screen_texture, SCREEN_UV + bend).rgb
+				* mix(shallow_tint, color * 1.4, depth_factor);
 		NORMAL = (VIEW_MATRIX * vec4(n, 0.0)).xyz;
 		ALBEDO = mix(color, foam_color, foam) * cover;
 		ALPHA = 1.0;
 		// The floor is already lit: it goes into emission so it isn't lit twice
-		EMISSION = below * (1.0 - cover) + foam_color * foam * foam_glow + sss * cover + vec3(sparkle);
+		vec3 glow_shallow = color * shallow_glow * (1.0 - deepness) * (1.0 - foam) * cover;
+		EMISSION = below * (1.0 - cover) + foam_color * foam * foam_glow + sss * cover + vec3(sparkle)
+				+ glow_shallow;
 		METALLIC = 0.0;
 		ROUGHNESS = sun_glint_size;
 		SPECULAR = sun_glint * (1.0 - foam);
