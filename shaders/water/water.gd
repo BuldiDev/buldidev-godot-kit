@@ -7,7 +7,8 @@ extends Node3D
 ## 1. Builds the water mesh: a flat grid at sea level made of square rings around the camera,
 ##    dense close and coarser far away, and moves it with the camera.
 ## 2. Turns the `waves` you set in the inspector into the numbers the shader needs and sends
-##    them, together with the time and every CalmZone, to the shader each frame.
+##    them, together with how far each wave has traveled (from wave_time) and every CalmZone,
+##    to the shader each frame.
 ## 3. Sends the wakes of every WaterTrail (water_trail.gd) to the shader, which draws them
 ##    as foam.
 ## 4. If crest_foam_linger is above 0, keeps a texture that remembers where crests folded
@@ -200,7 +201,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_EDITOR_PRE_SAVE:
 		surface.mesh = null
 		# the editor clock is not saved either
-		_mat.set_shader_parameter("time", 0.0)
+		_mat.set_shader_parameter("wave_clock", null)
 		_mat.set_shader_parameter("camera_below_water", false)
 		_mat.set_shader_parameter("trail_count", 0)
 		# the memory texture belongs to this run only
@@ -221,7 +222,7 @@ func _process(delta: float) -> void:
 	var camera := _editor_camera() if Engine.is_editor_hint() else get_viewport().get_camera_3d()
 	if animate_in_editor or not Engine.is_editor_hint():
 		wave_time += delta
-		_set_wave_param("time", wave_time)
+		_push_clock()
 	if camera:
 		var snap := _coarsest_step()
 		var p := camera.global_position
@@ -387,6 +388,17 @@ func _phase(i: int, p: Vector2) -> float:
 	return w.z * (w.x * p.x + w.y * p.y) - w.w * wave_time
 
 
+## Sends how far each wave has traveled (speed * wave_time) to the shaders, wrapped to 0-2*PI.
+## The math is done here in 64 bits: the shaders work in 32, and with the raw clock the phase
+## would lose precision after a few hours and the waves would jitter.
+func _push_clock() -> void:
+	var clock := PackedFloat32Array()
+	clock.resize(MAX_WAVES)
+	for i in _shape.size():
+		clock[i] = fposmod(_shape[i].w * wave_time, TAU)
+	_set_wave_param("wave_clock", clock)
+
+
 ## Turns each inspector wave (direction in degrees, wavelength, height, steepness) into what
 ## the math needs: a direction vector, k = 2*PI / wavelength and the speed sqrt(9.8 * k).
 func _push_waves() -> void:
@@ -408,6 +420,7 @@ func _push_waves() -> void:
 	_set_wave_param("wave_shape", shape)
 	_set_wave_param("wave_size", size)
 	_set_wave_param("wave_count", _shape.size())
+	_push_clock()
 	# the waves lift the surface: without a margin the mesh would vanish at the screen edges
 	surface.extra_cull_margin = total + 1.0
 
@@ -456,7 +469,7 @@ func _setup_foam_memory() -> void:
 	_memory_mat[1].set_shader_parameter("previous", _memory[0].get_texture())
 	_memory_turn = 0
 	# the memory repeats the wave math: give it what the water already has
-	for param: StringName in [&"wave_shape", &"wave_size", &"wave_count", &"time", &"calm_row_x", &"calm_row_z", &"calm_count"]:
+	for param: StringName in [&"wave_shape", &"wave_size", &"wave_count", &"wave_clock", &"calm_row_x", &"calm_row_z", &"calm_count"]:
 		for m in _memory_mat:
 			m.set_shader_parameter(param, _mat.get_shader_parameter(param))
 

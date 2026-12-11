@@ -121,7 +121,10 @@ const int MAX_WAVES = 8;  // same as OceanWater.MAX_WAVES
 uniform vec4 wave_shape[MAX_WAVES];
 uniform vec2 wave_size[MAX_WAVES];
 uniform int wave_count = 0;
-uniform float time = 0.0;
+// How far each wave has traveled: its angular speed * the wave clock, wrapped to 0-2*PI by
+// OceanWater in 64-bit floats. Sending the clock itself would lose precision after a few hours
+// (32-bit floats here) and the waves would start to jitter.
+uniform float wave_clock[MAX_WAVES];
 // Calm zones (CalmZone nodes, usually around coasts): inside them the waves get lower.
 // A zone is a disc that can be moved, rotated and stretched into an ellipse. To test if a
 // point is inside, water.gd sends the inverse of the zone's transform: it turns a world (x, z)
@@ -273,9 +276,10 @@ float calm_factor(vec2 p) {
 	return k;
 }
 
-// Phase of wave i at the flat point p: k * (distance along the wave direction) - speed * time.
+// Phase of wave i at the flat point p: k * (distance along the wave direction) - speed * time
+// (the second part comes ready in wave_clock).
 float wave_phase(int i, vec2 p) {
-	return wave_shape[i].z * dot(wave_shape[i].xy, p) - wave_shape[i].w * time;
+	return wave_shape[i].z * dot(wave_shape[i].xy, p) - wave_clock[i];
 }
 
 // Where the waves move the flat point p, as an offset to add to it.
@@ -512,22 +516,47 @@ void fragment() {
 	float squeeze;
 	float rise;
 	vec3 wave_n = wave_normal(flat_pos, distance(flat_pos, CAMERA_POSITION_WORLD.xz), squeeze, rise);
+
+	// Everything that samples a mipmapped texture or uses dFdx/dFdy is done here, before the
+	// branch on the side: those look at the neighbouring pixels, which must run the same code
+	// (where the top and the underside meet on screen they wouldn't).
+	// Ripples: two layers of the normal map scrolling with the wind, the same on both sides.
+	vec2 wind = normalize(wind_direction + vec2(1e-5));
+	vec2 uv = flat_pos * detail_scale;
+	vec2 d1 = texture(detail_normal, uv + wind * detail_speed * TIME).xy * 2.0 - 1.0;
+	vec2 d2 = texture(detail_normal, uv * 2.3 + vec2(wind.y, -wind.x) * detail_speed * 1.4 * TIME).xy * 2.0 - 1.0;
+	vec2 ripple_xz = (d1 + d2) * 0.5;
+	// ripples fade out far away, or they shimmer
+	float near = 1.0 - smoothstep(detail_fade_start, detail_fade_end, cam_dist);
+	// foam pattern, its wobbly edges and the scattered specks
+	vec2 foam_drift = wind * foam_speed * TIME;
+	float pattern = texture(foam_texture, flat_pos * foam_scale + foam_drift).r;
+	float edge_noise = texture(foam_texture, flat_pos * foam_edge_scale - foam_drift).r;
+	// (two layers at odd scales and angles, so the specks don't sit on a regular grid)
+	vec2 sp = flat_pos * foam_scale * scattered_foam_scale - foam_drift * 0.5;
+	float specks = texture(foam_texture, sp + vec2(0.37, 0.71)).r
+			* texture(foam_texture, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * sp * 0.73 + vec2(0.11, 0.53)).r;
+	// What's behind the water: sea floor position from the depth buffer
+	vec4 view_floor = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth_to_ndc(depth_value), 1.0);
+	view_floor /= view_floor.w;
+	vec3 world_floor = (INV_VIEW_MATRIX * vec4(view_floor.xyz, 1.0)).xyz;
+	// The shore effects (pale strip, glow, foam band) belong to a beach: a floor that lies
+	// flat-ish. Not to the steep sides of rocks or of a floating hull, which already get
+	// the contact line (a hull a meter under the surface would otherwise look like sand).
+	vec3 floor_n = normalize(cross(dFdx(world_floor), dFdy(world_floor)));
+	float flat_floor = smoothstep(0.75, 0.9, abs(floor_n.y));
+
 	if (!FRONT_FACING) {
-		// Ripples from below too: the same two scrolling layers of the normal map as on top.
-		vec2 wind_u = normalize(wind_direction + vec2(1e-5));
-		vec2 uv_u = flat_pos * detail_scale;
-		vec2 r1 = texture(detail_normal, uv_u + wind_u * detail_speed * TIME).xy * 2.0 - 1.0;
-		vec2 r2 = texture(detail_normal, uv_u * 2.3 + vec2(wind_u.y, -wind_u.x) * detail_speed * 1.4 * TIME).xy * 2.0 - 1.0;
-		vec2 ripple_u = (r1 + r2) * 0.5;
-		// fade the ripples with the distance, like on top, or far away they shimmer
-		ripple_u *= 1.0 - smoothstep(detail_fade_start, detail_fade_end, cam_dist);
+		// Ripples from below too, faded with the distance like on top.
+		vec2 ripple_u = ripple_xz * near;
 		vec3 n_under = normalize(wave_n + vec3(ripple_u.x, 0.0, ripple_u.y) * underside_ripple);
 		// the back face looks down, towards the camera
 		NORMAL = -(VIEW_MATRIX * vec4(n_under, 0.0)).xyz;
 		float cos_view = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 		float window = smoothstep(snell_window - 0.04, snell_window + 0.04, cos_view);
 		// Inside the window: the world above (sky, hulls, islands) bent by the ripples.
-		vec3 above = texture(screen_texture, SCREEN_UV + ripple_u * underside_refraction).rgb;
+		// (mip 0: the screen copy is sharp anyway, and a texture() here would need derivatives)
+		vec3 above = textureLod(screen_texture, SCREEN_UV + ripple_u * underside_refraction, 0.0).rgb;
 		vec3 outside = has_floor ? above * shallow_tint : mix(above, underside_sky_color, 0.35);
 		// Outside the window the surface mirrors the water below: dark at grazing angles,
 		// lighter towards the window, with the ripples catching some light.
@@ -545,9 +574,8 @@ void fragment() {
 		EMISSION += underside_sky_color * lines_u * underside_lines * (0.5 + 0.5 * window);
 		// Foam from below: the same crest foam and wakes as on top, seen through. Light comes
 		// through the bubbles softened and a little blue, so they read as pale patches.
-		float pattern_u = texture(foam_texture, flat_pos * foam_scale + wind_u * foam_speed * TIME).r;
-		float foam_u = foam_pattern(crest_amount(flat_pos, squeeze), pattern_u);
-		foam_u = max(foam_u, trail_wake(world_water.xz, pattern_u).x);
+		float foam_u = foam_pattern(crest_amount(flat_pos, squeeze), pattern);
+		foam_u = max(foam_u, trail_wake(world_water.xz, pattern).x);
 		vec3 foam_seen = mix(underside_sky_color, foam_color, 0.6) * (0.6 + 0.4 * window);
 		EMISSION = mix(EMISSION, foam_seen, foam_u * underside_foam);
 		ROUGHNESS = 1.0;
@@ -556,21 +584,12 @@ void fragment() {
 	} else {
 		vec3 view_dir = normalize(CAMERA_POSITION_WORLD - world_water);
 
-		// --- Ripples: two layers of the normal map scrolling with the wind ---
-		vec2 wind = normalize(wind_direction + vec2(1e-5));
-		vec2 uv = flat_pos * detail_scale;
-		vec2 d1 = texture(detail_normal, uv + wind * detail_speed * TIME).xy * 2.0 - 1.0;
-		vec2 d2 = texture(detail_normal, uv * 2.3 + vec2(wind.y, -wind.x) * detail_speed * 1.4 * TIME).xy * 2.0 - 1.0;
-		vec3 ripple = vec3(d1.x + d2.x, 0.0, d1.y + d2.y) * 0.5;
-		float near = 1.0 - smoothstep(detail_fade_start, detail_fade_end, cam_dist);
+		vec3 ripple = vec3(ripple_xz.x, 0.0, ripple_xz.y);
 		vec3 n = normalize(mix(vec3(0.0, 1.0, 0.0), wave_n, wave_shading) + ripple * detail_strength * near);
 
-		// --- What's behind the water: sea floor position from the depth buffer ---
-		vec4 view_floor = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth_to_ndc(depth_value), 1.0);
-		view_floor /= view_floor.w;
+		// --- How deep the water is here (floor from the depth buffer, above) ---
 		// nothing behind the water (sky): very deep
 		float water_depth = has_floor ? VERTEX.z - view_floor.z : 1e4;
-		vec3 world_floor = (INV_VIEW_MATRIX * vec4(view_floor.xyz, 1.0)).xyz;
 		float vertical_depth = has_floor ? max(0.0, world_water.y - world_floor.y) : 1e4;
 		// meters of water the view ray crosses down to the floor
 		float path = has_floor ? distance(view_floor.xyz, VERTEX) : 1e4;
@@ -588,18 +607,10 @@ void fragment() {
 			deepness = min((floor(s) + edge) / float(color_steps), 1.0);
 		}
 		vec3 color = mix(albedo, deep_color, deepness);
-		// The shore effects (pale strip, glow, foam band) belong to a beach: a floor that lies
-		// flat-ish. Not to the steep sides of rocks or of a floating hull, which already get
-		// the contact line (a hull a meter under the surface would otherwise look like sand).
-		vec3 floor_n = normalize(cross(dFdx(world_floor), dFdy(world_floor)));
-		float flat_floor = smoothstep(0.75, 0.9, abs(floor_n.y));
-		// pale strip along the beach, with a crisp edge
+		// pale strip along the beach, with a crisp edge (only over a beach: flat_floor, above)
 		color = mix(shore_color, color, max(smoothstep(shore_color_depth * 0.7, shore_color_depth, vertical_depth), 1.0 - flat_floor));
 
-		// --- Foam ---
-		vec2 foam_drift = wind * foam_speed * TIME;
-		float pattern = texture(foam_texture, flat_pos * foam_scale + foam_drift).r;
-		float edge_noise = texture(foam_texture, flat_pos * foam_edge_scale - foam_drift).r;
+		// --- Foam (patterns sampled above, before the branch) ---
 		// on crests that fold over, and left behind them if the memory is on
 		float crest = crest_amount(flat_pos, squeeze);
 		// thin line where the water touches the beach
@@ -607,10 +618,6 @@ void fragment() {
 		float foam = max(foam_pattern(crest, pattern), wash);
 		// small specks everywhere: the same pattern, smaller and drifting a bit slower, so they
 		// don't line up with the crest foam
-		// (two layers at odd scales and angles, so the specks don't sit on a regular grid)
-		vec2 sp = flat_pos * foam_scale * scattered_foam_scale - foam_drift * 0.5;
-		float specks = texture(foam_texture, sp + vec2(0.37, 0.71)).r
-				* texture(foam_texture, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * sp * 0.73 + vec2(0.11, 0.53)).r;
 		specks = sqrt(specks);
 		// clumps: whole areas without specks, others with more
 		float clumps = smoothstep(0.35, 0.8, noise2(flat_pos / scattered_foam_area + 7.3));
@@ -656,7 +663,7 @@ void fragment() {
 		// The floor seen through the water: bent a little by the ripples, and tinted by the water,
 		// pale where it's shallow, more and more the water color as the path gets longer
 		vec2 bend = ripple.xz * floor_refraction * near * min(path, 2.0);
-		vec3 below = texture(screen_texture, SCREEN_UV + bend).rgb
+		vec3 below = textureLod(screen_texture, SCREEN_UV + bend, 0.0).rgb
 				* mix(shallow_tint, color * 1.4, depth_factor);
 		NORMAL = (VIEW_MATRIX * vec4(n, 0.0)).xyz;
 		ALBEDO = mix(color, foam_color, foam) * cover;

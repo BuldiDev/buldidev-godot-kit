@@ -40,7 +40,7 @@ const int MAX_WAVES = 8;
 uniform vec4 wave_shape[MAX_WAVES];
 uniform vec2 wave_size[MAX_WAVES];
 uniform int wave_count = 0;
-uniform float time = 0.0;
+uniform float wave_clock[MAX_WAVES];
 const int MAX_CALM_ZONES = 64;
 uniform vec4 calm_row_x[MAX_CALM_ZONES];
 uniform vec4 calm_row_z[MAX_CALM_ZONES];
@@ -75,7 +75,7 @@ float squeeze_at(vec2 p) {
 		float len = 6.2832 / wave_shape[i].z;
 		float fade = 1.0 - smoothstep(len * wave_fade_wavelengths.x, len * wave_fade_wavelengths.y, dist);
 		float q = wave_size[i].y * fade * calm;
-		float s = sin(wave_shape[i].z * dot(wave_shape[i].xy, p) - wave_shape[i].w * time);
+		float s = sin(wave_shape[i].z * dot(wave_shape[i].xy, p) - wave_clock[i]);
 		vec2 d = wave_shape[i].xy;
 		xx += d.x * d.x * q * s;
 		zz += d.y * d.y * q * s;

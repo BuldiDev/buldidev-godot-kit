@@ -29,7 +29,6 @@ shader = ExtResource("1_shader")
 shader_parameter/wave_shape = PackedVector4Array(0.8660254, 0.5, 0.19634955, 1.3871646, 0.25881904, 0.9659258, 0.33069396, 1.8002224, 0.9659258, -0.25881904, 0.57119864, 2.3659558, -0.57357645, 0.81915206, 0.8975979, 2.9658825, 0.64278764, 0.76604444, 1.3962634, 3.6991055, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 shader_parameter/wave_size = PackedVector2Array(0.45, 0.28, 0.28, 0.24, 0.16, 0.2, 0.08, 0.14, 0.04, 0.1, 0, 0, 0, 0, 0, 0)
 shader_parameter/wave_count = 5
-shader_parameter/time = 0.0
 shader_parameter/wave_shading = 0.6
 shader_parameter/albedo = Color(0, 0.78, 0.8, 1)
 shader_parameter/deep_color = Color(0.02, 0.3, 0.66, 1)
