@@ -446,6 +446,13 @@ void fragment() {
 	float squeeze;
 	float rise;
 	vec3 wave_n = wave_normal(flat_pos, distance(flat_pos, CAMERA_POSITION_WORLD.xz), squeeze, rise);
+	// With the camera underwater the top of the waves is never really visible: to reach it the
+	// view would first cross the surface from below. The water doesn't write depth, so where
+	// waves overlap (a far trough lower than the camera) the top would show through the
+	// underside as lighter, faceted patches.
+	if (FRONT_FACING && camera_below_water) {
+		discard;
+	}
 	if (!FRONT_FACING) {
 		// The back of the waves is drawn only with the camera underwater. Checking whether the
 		// camera is below the surface right where it stands is enough: with the camera above the
