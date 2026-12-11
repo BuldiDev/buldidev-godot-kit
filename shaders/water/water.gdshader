@@ -136,10 +136,7 @@ const int MAX_CALM_ZONES = 64;  // same as OceanWater.MAX_CALM_ZONES
 uniform vec4 calm_row_x[MAX_CALM_ZONES];
 uniform vec4 calm_row_z[MAX_CALM_ZONES];
 uniform int calm_count = 0;
-// Ring grid info, from the mesh shape:
-//   lod_snap_half  = half the step the mesh jumps by when it follows the camera (m)
-//   lod_half_cells = number of cells from the center of a ring to its edge
-uniform float lod_snap_half = 4.0;
+// Ring grid info, from the mesh shape: number of cells from the center of a ring to its edge.
 uniform float lod_half_cells = 64.0;
 // Optional boat hull: water is never drawn inside it, even when a wave goes over the side.
 // Set with OceanWater.set_hull(): world-to-hull transform, half width and half length of the
@@ -430,36 +427,65 @@ vec2 trail_wake(vec2 p, float pattern) {
 	return vec2(foam, churn);
 }
 
+// Center of the ring with cells of this size: the camera's position rounded down to a step of
+// two cells. Each ring follows the camera in jumps of its own size, so the small rings stay
+// close around the camera and the big ones don't move every frame.
+vec2 ring_origin(vec2 camera, float cell) {
+	return floor(camera / (2.0 * cell)) * (2.0 * cell);
+}
+
 void vertex() {
-	vec2 global_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	vec2 camera = CAMERA_POSITION_WORLD.xz;
-	// RING GRID. The mesh is square rings around the camera, each with cells twice as big as
-	// the ring inside it. Where two rings meet, the inner ring has 2 vertices for every 1 of
-	// the outer ring, which would leave cracks and visible steps.
-	// Fix: near its outer edge, every odd vertex of a ring slides onto its even neighbour, so
-	// the ring takes exactly the shape of the coarser ring outside. UV2 tells each vertex its
-	// ring's cell size (x) and inner edge (y). The slide depends on the distance from the
-	// camera, not on the mesh position, so when the mesh jumps to follow the camera nothing
-	// pops.
+	// RING GRID (geometry clipmap). The mesh is square rings around the camera, each with cells
+	// twice as big as the ring inside it. UV2 tells each vertex its ring's cell size (x) and
+	// inner edge (y, negative = last ring, which blends into nothing).
+	// Each ring jumps on its own (see ring_origin()), so the inner ring sits either flush with
+	// one side of the hole it lives in or one cell over: the hole is one cell wider than it.
+	// The cells around the hole ("trim", UV = their cell index, the rest have UV far away)
+	// fill the uncovered side; the ones the inner ring covers fold into a point and vanish.
 	float cell = UV2.x;
-	if (cell > 0.0) {
-		float outer = cell * lod_half_cells;
-		float inner = UV2.y;
-		vec2 rel = abs(global_position - camera);
-		float d = max(rel.x, rel.y);
-		float end = outer - lod_snap_half;
-		float start = mix(inner + lod_snap_half, end, lod_morph_start);
-		float morph = clamp((d - start) / (end - start), 0.0, 1.0);
-		vec2 grid = round(global_position / cell);
-		vec2 odd = grid - 2.0 * floor(grid * 0.5);
-		vec2 shift = odd * cell * morph;
-		global_position -= shift;
-		// the grid is only moved, never rotated or scaled: the world offset works in local too
-		VERTEX.xz -= shift;
+	vec2 origin = ring_origin(camera, cell);
+	bool covered = false;
+	if (UV.x < 100000.0) {
+		// where the inner ring sits in this ring's hole: 0 or 1 cell over, on each axis
+		vec2 over = round((ring_origin(camera, cell * 0.5) - origin) / cell);
+		float h = lod_half_cells * 0.5;
+		// tested at the cell's center, so rounding in the numbers can't tip it over
+		vec2 center = UV + 0.5;
+		covered = all(greaterThan(center, over - h)) && all(lessThan(center, over + h));
 	}
-	// This is the flat point: now the waves move it.
-	flat_pos = global_position;
-	VERTEX += wave_offset(global_position, distance(global_position, camera));
+	if (covered) {
+		VERTEX = vec3(0.0);
+		flat_pos = vec2(0.0);
+	} else {
+		// the mesh node is only moved, never rotated or scaled
+		VERTEX.xz += origin - MODEL_MATRIX[3].xz;
+		vec2 global_position = VERTEX.xz + MODEL_MATRIX[3].xz;
+		// Where two rings meet, the inner ring has 2 vertices for every 1 of the outer ring,
+		// which would leave cracks and visible steps.
+		// Fix: near its outer edge, every odd vertex of a ring slides onto its even neighbour,
+		// so the ring takes exactly the shape of the coarser ring outside. The slide depends
+		// on the distance from the camera, not on where the ring is, so when a ring jumps
+		// nothing pops. The camera is up to 2 cells off the ring's center, so the blend keeps
+		// 4 cells away from both edges: the last 2-cell band is always fully coarse (it can be
+		// swapped with the trim of the ring outside) and the trim around the hole never blends.
+		if (UV2.y >= 0.0) {
+			float margin = 4.0 * cell;
+			vec2 rel = abs(global_position - camera);
+			float d = max(rel.x, rel.y);
+			float end = cell * lod_half_cells - margin;
+			float start = mix(UV2.y + margin, end, lod_morph_start);
+			float morph = clamp((d - start) / (end - start), 0.0, 1.0);
+			vec2 grid = round(global_position / cell);
+			vec2 odd = grid - 2.0 * floor(grid * 0.5);
+			vec2 shift = odd * cell * morph;
+			global_position -= shift;
+			VERTEX.xz -= shift;
+		}
+		// This is the flat point: now the waves move it.
+		flat_pos = global_position;
+		VERTEX += wave_offset(global_position, distance(global_position, camera));
+	}
 }
 
 void fragment() {

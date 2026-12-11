@@ -38,7 +38,7 @@ Works with Forward+, Mobile and Compatibility. The underwater light shafts need 
 ## 2. Waves and grid
 
 - **Waves**: `water.gd` adds up to 8 Gerstner waves. The shader moves the vertices with the same math `get_height()` uses on the CPU, so floating objects match what you see.
-- **Grid**: square rings around the camera, dense close and coarser far away, plus a flat border out to the horizon. Rings blend into each other, so there are no seams or popping.
+- **Grid**: square rings around the camera (a geometry clipmap), dense close and coarser far away, plus a flat border out to the horizon. Each ring follows the camera on its own, in steps of its own cell size, and blends into the next one, so there are no seams or popping.
 
 [↑ Contents](#contents)
 
@@ -224,7 +224,7 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 - Max 64 calm zones. Change `MAX_CALM_ZONES` in both `water.gd` and `water.gdshader`.
 - Max 16 wakes and 128 points all together (`MAX_TRAILS`, `MAX_TRAIL_POINTS`, same two files). Only the water inside the rectangle around a wake checks its points; keep `spacing` around 1 m and `lifetime` short with many boats.
 - Calm zones and wakes are sent to the shader only when they change, and whether the camera is underwater is worked out once per frame on the CPU.
-- On low settings use a lighter grid, e.g. `set_grid(64, 5)`: about a quarter of the vertices of the default 128 x 6.
+- On low settings use a lighter grid, e.g. `set_grid(64, 7)`: under a third of the vertices of the default 128 x 6, over the same area (coarser close to the camera). `cells_per_level` needs at least 48.
 - With hundreds of floating objects, call `get_height()` with fewer steps (e.g. 2), as `floater.gd` does.
 - Each WaterSplash reads the water twice per physics tick, plus once per frame for each foam ring on screen (`get_height()` with 2 steps). Drops are GPU particles, `max_drops` per node.
 - Lingering foam draws a 512 x 512 texture every frame with the wave math, plus two such textures in memory (float, about 4 MB). Halve `crest_foam_resolution` on low settings, or set `crest_foam_linger` to 0. With Compatibility the texture may be 8-bit: the foam then lingers a bit less.

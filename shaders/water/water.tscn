@@ -60,7 +60,6 @@ shader_parameter/dark_strength = 0.5
 shader_parameter/underside_sky_color = Color(0.55, 0.85, 0.95, 1)
 shader_parameter/underside_deep_color = Color(0.03, 0.24, 0.42, 1)
 shader_parameter/underside_sun = 3.0
-shader_parameter/lod_snap_half = 9.0
 shader_parameter/lod_half_cells = 64.0
 shader_parameter/hull_inverse = Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 shader_parameter/hull_half_size = Vector2(0, 0)

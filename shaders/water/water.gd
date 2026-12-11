@@ -44,6 +44,10 @@ const MAX_TRAILS := 16
 const MAX_FOAM_STAMPS := 16
 ## How fast remembered crest foam spreads into the water around it (per second).
 const CREST_FOAM_SPREAD := 0.6
+## Fewest cells per ring side the grid works with (see _cells()).
+const MIN_CELLS := 48
+## UV of the grid vertices that are not trim (see _build_mesh()).
+const NO_TRIM := Vector2(1e6, 1e6)
 const CREST_FOAM_SHADER := preload("crest_foam_memory.gdshader")
 
 ## Waves of each sea state (same format as `waves`): Calm, Lively, Rough.
@@ -58,7 +62,8 @@ const SEA_STATES: Array[Array] = [
 
 ## Grid step in the ring closest to the camera (m).
 @export var finest_step: float = 0.5
-## Cells per side of each ring (multiple of 4): half of them fall in the hole of the inner ring.
+## Cells per side of each ring (multiple of 4, at least 48): half of them fall in the hole of
+## the inner ring. Other values are rounded up.
 @export var cells_per_level: int = 128
 ## Number of rings: the detailed sea is finest_step * cells_per_level * 2^(levels-1) wide.
 @export var levels: int = 6
@@ -159,9 +164,7 @@ func set_grid(cells: int, ring_count: int) -> void:
 
 
 func _push_grid() -> void:
-	# plus one meter of margin: the camera can keep moving after the grid has followed it
-	_mat.set_shader_parameter("lod_snap_half", _coarsest_step() / 2.0 + 1.0)
-	_mat.set_shader_parameter("lod_half_cells", cells_per_level / 2.0)
+	_mat.set_shader_parameter("lod_half_cells", _cells() / 2.0)
 
 
 ## The grid is rebuilt on every start: in the editor it's removed before saving, otherwise it
@@ -487,42 +490,81 @@ func _coarsest_step() -> float:
 	return finest_step * pow(2.0, levels - 1)
 
 
-## Builds the ring grid. Level 0 is a full square of small cells around the camera. Each next
-## level is a square frame around it with cells twice as big, and so on: lots of triangles
-## close to the camera where you see detail, few far away.
-## Each vertex gets its ring's cell size and inner edge in UV2: the shader uses them to blend
-## a ring into the next one (see vertex() in water.gdshader), so there are no cracks.
+## cells_per_level as the grid can use it. A multiple of 4, so that a ring's edge and its
+## hole fall on the vertices of the coarser ring. At least MIN_CELLS: the camera can be up to
+## 2 cells off a ring's center, and the blend into the coarser ring keeps 4 cells away from
+## both edges of the ring's band (see vertex() in water.gdshader). With 48 cells that leaves
+## a blend about 2.4 cells wide; with fewer it gets so narrow that the step can show.
+func _cells() -> int:
+	return maxi(ceili(cells_per_level / 4.0) * 4, MIN_CELLS)
+
+
+## Builds the ring grid (a geometry clipmap). Level 0 is a full square of small cells around
+## the camera. Each next level is a square frame around it with cells twice as big, and so on:
+## lots of triangles close to the camera where you see detail, few far away.
+## Each ring follows the camera on its own, in jumps of 2 of its cells (done in the shader),
+## so the hole of a ring is one cell wider than the ring inside it: the cells around the hole
+## are "trim", with their own vertices, and the shader folds away the ones the inner ring
+## covers.
+## UV2 = ring cell size and inner edge (negative = no ring outside to blend into), UV = cell
+## index for trim cells, NO_TRIM for the rest. See vertex() in water.gdshader.
 ## Past the last ring, a flat frame stretches the water out to the horizon.
 func _build_mesh() -> ArrayMesh:
 	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var indices := PackedInt32Array()
-	var half := int(cells_per_level / 2.0)
+	var cells := _cells()
+	if cells != cells_per_level:
+		push_warning("Water: cells_per_level %d is used as %d" % [cells_per_level, cells])
+	var half := int(cells / 2.0)
+	var hole := int(half / 2.0)
 	var step := finest_step
+	var lod := Vector2.ZERO
 	for level in levels:
-		var hole := int(half / 2.0) if level > 0 else 0
-		# step and inner size to blend with the ring outside; the last one has none outside
-		var lod := Vector2(step, hole * step) if level < levels - 1 else Vector2.ZERO
-		var base := verts.size()
-		var row := cells_per_level + 1
+		var inner := hole * step if level > 0 else 0.0
+		lod = Vector2(step, inner if level < levels - 1 else -1.0)
+		# vertex index of each grid point, -1 inside the hole where no cell uses it
+		var row := cells + 1
+		var index := PackedInt32Array()
+		index.resize(row * row)
 		for j in range(-half, half + 1):
 			for i in range(-half, half + 1):
+				var k := (j + half) * row + (i + half)
+				if level > 0 and i > -hole and i <= hole and j > -hole and j <= hole:
+					index[k] = -1
+					continue
+				index[k] = verts.size()
 				verts.append(Vector3(i * step, 0.0, j * step))
+				uvs.append(NO_TRIM)
 				uv2s.append(lod)
 		for j in range(-half, half):
 			for i in range(-half, half):
-				if i >= -hole and i < hole and j >= -hole and j < hole:
+				if level > 0 and absi(i) <= hole and absi(j) <= hole:
+					if i == -hole or i == hole or j == -hole or j == hole:
+						# trim cell: its own 4 vertices, tagged with the cell index, so the
+						# shader can fold it away without touching its neighbours
+						var t := verts.size()
+						for corner: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+							verts.append(Vector3((i + corner.x) * step, 0.0, (j + corner.y) * step))
+							uvs.append(Vector2(i, j))
+							uv2s.append(lod)
+						indices.append_array([t, t + 1, t + 2, t + 1, t + 3, t + 2])
 					continue
-				var a := base + (j + half) * row + (i + half)
+				var k := (j + half) * row + (i + half)
+				var a := index[k]
+				var b := index[k + 1]
+				var c := index[k + row]
+				var d := index[k + row + 1]
 				# same winding as PlaneMesh: the front face looks up
-				indices.append_array([a, a + 1, a + row, a + 1, a + row + 1, a + row])
+				indices.append_array([a, b, c, b, d, c])
 		step *= 2.0
 	# frame out to the horizon: each segment of the outer edge is stretched outwards, using the
 	# same vertices as the edge (no T-junctions)
 	var edge := half * step * 0.5
 	var stretch := horizon_distance / edge
 	var corners: Array[Vector3] = [Vector3(-edge, 0, -edge), Vector3(edge, 0, -edge), Vector3(edge, 0, edge), Vector3(-edge, 0, edge)]
-	var segments := cells_per_level
+	var segments := cells
 	for side in 4:
 		var from := corners[side]
 		var to := corners[(side + 1) % 4]
@@ -531,8 +573,9 @@ func _build_mesh() -> ArrayMesh:
 			var p := from.lerp(to, float(k) / segments)
 			verts.append(p)
 			verts.append(p * stretch)
-			uv2s.append(Vector2.ZERO)
-			uv2s.append(Vector2.ZERO)
+			uvs.append_array([NO_TRIM, NO_TRIM])
+			# it moves with the last ring, without blending
+			uv2s.append_array([lod, lod])
 		for k in segments:
 			var a := base + k * 2
 			indices.append_array([a, a + 1, a + 2, a + 2, a + 1, a + 3])
@@ -543,6 +586,7 @@ func _build_mesh() -> ArrayMesh:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
