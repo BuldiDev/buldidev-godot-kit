@@ -12,6 +12,7 @@ extends Node3D
 ##    as foam.
 ## 4. If crest_foam_linger is above 0, keeps a texture that remembers where crests folded
 ##    (crest_foam_memory.gdshader), so their foam stays on the water after they pass.
+##    Splashes (WaterSplash, water_splash.gd) can add foam to it with add_foam().
 ## 5. Answers get_height(): the water height at any point, computed with the same wave math
 ##    as the shader, so a floating object sits exactly on the water you see.
 ##
@@ -39,6 +40,8 @@ const CALM_ZONE_GROUP := &"calm_zone"
 const MAX_TRAIL_POINTS := 128
 ## Trails the shader can read (MAX_TRAILS in water.gdshader).
 const MAX_TRAILS := 16
+## Foam spots add_foam() can add in one frame (MAX_FOAM_STAMPS in crest_foam_memory.gdshader).
+const MAX_FOAM_STAMPS := 16
 ## How fast remembered crest foam spreads into the water around it (per second).
 const CREST_FOAM_SPREAD := 0.6
 const CREST_FOAM_SHADER := preload("crest_foam_memory.gdshader")
@@ -134,6 +137,8 @@ var _memory: Array[SubViewport] = []
 var _memory_mat: Array[ShaderMaterial] = []
 var _memory_turn: int = 0
 var _memory_center := Vector2.ZERO
+## Foam spots added with add_foam() since the memory was last drawn.
+var _stamps := PackedVector4Array()
 
 
 func _ready() -> void:
@@ -214,13 +219,31 @@ func _process(delta: float) -> void:
 func get_height(world_pos: Vector3, steps: int = INVERSION_STEPS) -> float:
 	var target := Vector2(world_pos.x, world_pos.z)
 	var calm := _calm_at(target)
-	var p := target
-	for i in steps:
-		p = target - _shift(p) * calm
+	var p := _flat_point(target, calm, steps)
 	var rise := 0.0
 	for i in _shape.size():
 		rise += _size[i].x * sin(_phase(i, p))
 	return global_position.y + rise * calm
+
+
+## Flat point the waves push to the world point target (x, z): see get_height().
+func _flat_point(target: Vector2, calm: float, steps: int) -> Vector2:
+	var p := target
+	for i in steps:
+		p = target - _shift(p) * calm
+	return p
+
+
+## Adds a round spot of foam on the water at world_pos (radius in m, amount 0-1). It stays and
+## breaks up like crest foam, so it needs crest_foam_linger above 0 (otherwise nothing happens).
+## Used by WaterSplash; call it for anything else that churns the water (a cannonball, a jump).
+func add_foam(world_pos: Vector3, radius: float, amount: float = 1.0) -> void:
+	if _memory.is_empty() or _stamps.size() >= MAX_FOAM_STAMPS:
+		return
+	# the foam is stored at flat points: find the one the waves push here
+	var target := Vector2(world_pos.x, world_pos.z)
+	var p := _flat_point(target, _calm_at(target), 2)
+	_stamps.append(Vector4(p.x, p.y, radius, clampf(amount, 0.0, 1.0)))
 
 
 ## Sideways offset the waves give to the flat point p (open sea, before the calm factor).
@@ -428,6 +451,11 @@ func _update_foam_memory(cam: Vector3, delta: float) -> void:
 	m.set_shader_parameter("min_step", min_step)
 	m.set_shader_parameter("crest_foam_start", _mat.get_shader_parameter("crest_foam_start"))
 	m.set_shader_parameter("crest_foam_end", _mat.get_shader_parameter("crest_foam_end"))
+	var stamps := _stamps.duplicate()
+	stamps.resize(MAX_FOAM_STAMPS)
+	m.set_shader_parameter("foam_stamps", stamps)
+	m.set_shader_parameter("foam_stamp_count", _stamps.size())
+	_stamps.clear()
 	var vp := _memory[_memory_turn]
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_mat.set_shader_parameter("crest_foam_memory", vp.get_texture())

@@ -564,8 +564,13 @@ void fragment() {
 			deepness = min((floor(s) + edge) / float(color_steps), 1.0);
 		}
 		vec3 color = mix(albedo, deep_color, deepness);
+		// The shore effects (pale strip, glow, foam band) belong to a beach: a floor that lies
+		// flat-ish. Not to the steep sides of rocks or of a floating hull, which already get
+		// the contact line (a hull a meter under the surface would otherwise look like sand).
+		vec3 floor_n = normalize(cross(dFdx(world_floor), dFdy(world_floor)));
+		float flat_floor = smoothstep(0.75, 0.9, abs(floor_n.y));
 		// pale strip along the beach, with a crisp edge
-		color = mix(shore_color, color, smoothstep(shore_color_depth * 0.7, shore_color_depth, vertical_depth));
+		color = mix(shore_color, color, max(smoothstep(shore_color_depth * 0.7, shore_color_depth, vertical_depth), 1.0 - flat_floor));
 
 		// --- Foam ---
 		vec2 foam_drift = wind * foam_speed * TIME;
@@ -590,10 +595,7 @@ void fragment() {
 		foam = max(foam, foam_pattern(speck_amount, specks));
 		// wide band along the shore: solid near the beach, breaking up into patches outwards
 		float reach = shore_foam_depth * max(1.0 + rise * shore_foam_breath, 0.3);
-		// only over a floor that lies flat-ish (a beach), not on the steep sides of floating
-		// objects or rocks, which already get the contact line
-		vec3 floor_n = normalize(cross(dFdx(world_floor), dFdy(world_floor)));
-		float flat_floor = smoothstep(0.35, 0.7, abs(floor_n.y));
+		// only over a beach (flat_floor, above)
 		float band = (1.0 - smoothstep(0.0, max(reach, 1e-3), vertical_depth + (edge_noise - 0.5) * reach * 0.5))
 				* step(0.001, shore_foam_depth) * flat_floor;
 		foam = max(foam, foam_pattern(band, pattern));
@@ -636,7 +638,7 @@ void fragment() {
 		ALBEDO = mix(color, foam_color, foam) * cover;
 		ALPHA = 1.0;
 		// The floor is already lit: it goes into emission so it isn't lit twice
-		vec3 glow_shallow = color * shallow_glow * (1.0 - deepness) * (1.0 - foam) * cover;
+		vec3 glow_shallow = color * shallow_glow * (1.0 - deepness) * (1.0 - foam) * cover * flat_floor;
 		EMISSION = below * (1.0 - cover) + foam_color * foam * foam_glow + sss * cover + vec3(sparkle)
 				+ glow_shallow;
 		METALLIC = 0.0;

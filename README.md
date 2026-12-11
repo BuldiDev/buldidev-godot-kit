@@ -6,7 +6,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 
 | Section | Piece | |
 |---|---|---|
-| [shaders](shaders/) | [Water](shaders/water/) | Stylized ocean, calm zones, floating objects with wakes, underwater look. [Guide](shaders/water/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
+| [shaders](shaders/) | [Water](shaders/water/) | Stylized ocean, calm zones, floating objects with wakes and splashes, underwater look. [Guide](shaders/water/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
 | [systems](systems/) | | coming soon |
 | [tools](tools/) | | coming soon |
 
@@ -22,7 +22,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 |---|---|
 | [![Underwater light shafts and specks](shaders/water/underwater.jpg)](shaders/water/README.md#6-underwater) | [![Boat and wake seen from below](shaders/water/from_below.jpg)](shaders/water/README.md#3-color-foam-and-light) |
 
-Gerstner waves, clear water, lingering crest foam, calm zones near the coast, floating objects with foam wakes, underwater light shafts, caustics and floating specks. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
+Gerstner waves, clear water, lingering crest foam, calm zones near the coast, floating objects with foam wakes and splashes, underwater light shafts, caustics and floating specks. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
 
 ## How to use
 

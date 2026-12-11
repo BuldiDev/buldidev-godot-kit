@@ -1,3 +1,6 @@
 .godot/
 *.tmp
 dist/
+
+# Third-party models used only for screenshots and videos, not shipped (see README credits)
+third_party/

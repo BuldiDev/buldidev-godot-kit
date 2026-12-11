@@ -11,7 +11,8 @@
 //    point may sit in another texel: it's looked up by world position);
 // 2. mix it a little with its neighbours, so the foam spreads and its edges soften;
 // 3. let it fade: multiply by `decay` (worked out from crest_foam_linger and the frame time);
-// 4. add the foam of a crest folding there right now, with the same math as water.gdshader.
+// 4. add the foam of a crest folding there right now, with the same math as water.gdshader,
+//    and the foam of splashes (OceanWater.add_foam()).
 // The water reads the result as the crest foam amount, and the foam pattern does the rest:
 // the lower the amount, the more the foam breaks into cells, so it thins out instead of fading
 // to grey.
@@ -44,6 +45,10 @@ const int MAX_CALM_ZONES = 64;
 uniform vec4 calm_row_x[MAX_CALM_ZONES];
 uniform vec4 calm_row_z[MAX_CALM_ZONES];
 uniform int calm_count = 0;
+// Foam added this frame by OceanWater.add_foam(): xy = flat point, z = radius (m), w = amount
+const int MAX_FOAM_STAMPS = 16;  // same as OceanWater.MAX_FOAM_STAMPS
+uniform vec4 foam_stamps[MAX_FOAM_STAMPS];
+uniform int foam_stamp_count = 0;
 
 // Same as in water.gdshader
 const vec2 wave_fade_wavelengths = vec2(6.0, 12.0);
@@ -93,5 +98,9 @@ void fragment() {
 		kept = max(mix(here, around, spread) * decay - min_step, 0.0);
 	}
 	float crest = 1.0 - smoothstep(crest_foam_start, crest_foam_end, squeeze_at(p));
+	for (int i = 0; i < foam_stamp_count; i++) {
+		vec4 st = foam_stamps[i];
+		crest = max(crest, st.w * (1.0 - smoothstep(st.z * 0.5, st.z, distance(p, st.xy))));
+	}
 	COLOR = vec4(max(kept, crest), 0.0, 0.0, 1.0);
 }

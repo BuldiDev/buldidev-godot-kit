@@ -1,6 +1,6 @@
 # Water
 
-Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and an underwater look with light shafts, caustics and floating specks. From the game I'm working on.
+Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and splashes, and an underwater look with light shafts, caustics and floating specks. From the game I'm working on.
 
 ![Water demo: the island with its shore foam, floating objects and the boat's wake](screenshot.jpg)
 
@@ -88,6 +88,24 @@ Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, a
 
 ![The demo boat's wake along the island's shore foam](wake.jpg)
 
+### Splashes
+
+Add a `Node3D` with `water_splash.gd` (`WaterSplash`) and set its `water`: under a crate that can fall in, at the bow of a boat. Every physics tick it checks how fast it's going into the water; past `min_speed` it splashes. A falling object splashes as it hits the water; a bow splashes when it drops into a trough or runs into a wave.
+
+A splash is a few layers, each with its own timing:
+
+- a **crown**, a ring of water that shoots up, flares out and falls back tearing into pieces (`crown_size`, `crown_time`);
+- a **ring of foam** spreading on the water;
+- **drops** of many sizes and lifetimes, small fast ones and big slow ones (particles, up to `splash_height` meters high);
+- a **jet**, a few big drops shooting straight up a moment later;
+- a **spot of foam** left on the water that breaks up like crest foam (needs `crest_foam_linger` above 0).
+
+For a boat, put it at the bow and set `bow_wave`: a sheet of water peels off each side of the hull while it moves, with bumps running back along it, and frays into spray at the back. `moving_spray` adds drops thrown from it all the time.
+
+Call `splash(strength)` to make one from code (a cannonball), and `$Water.add_foam(position, radius)` for a foam spot alone.
+
+The demo boat has one at its bow, and the crate on the west side is dropped back into the water every few seconds (`demo/dropper.gd`).
+
 [↑ Contents](#contents)
 
 ## 6. Underwater
@@ -112,8 +130,8 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 
 - A sand island and sea floor (Godot primitives) with caustics and seaweed patches (`demo/sand.gdshader`), and a calm zone around the island.
 - Lingering crest foam on (3 s).
-- A crate, a barrel and a buoy floating in the calm zone.
-- A boat sailing around the island, leaving a wake.
+- A crate, a barrel and a buoy floating in the calm zone, and a crate further out that is dropped into the water every 7 seconds and splashes.
+- A boat sailing around the island, leaving a wake, with spray and splashes at its bow.
 - An `AnimationPlayer` flying the camera above and below the water.
 
 [↑ Contents](#contents)
@@ -133,6 +151,27 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | `crest_foam_linger` | Seconds crest foam stays on the water after the crest has passed (0 = off). |
 | `crest_foam_area`, `crest_foam_resolution` | Side of the square around the camera where foam lingers (m) and its texels per side. |
 | `set_hull()` | Hides the water inside a boat hull. |
+
+**WaterSplash** (`water_splash.gd`)
+
+| Property | |
+|---|---|
+| `crown_size`, `crown_time` | Radius of the biggest crown (m, 0 = no crown, foam ring and jet) and how long it lasts (s). |
+| `bow_wave`, `bow_wave_width`, `bow_wave_speed` | Length of the sheet along each side of the hull (m, 0 = none), half width of the hull there, speed at which it's full size. |
+| `bow_wave_beam`, `bow_wave_entry` | For a pointed hull: half width at its widest and how far behind the bow it gets there (m), so the sheet starts along the hull's side as it widens. 0 = as wide all along (a box). |
+| `min_speed`, `full_speed` | Speed into the water (m/s) of the smallest and of the biggest splash. |
+| `reach` | How far above or below the surface the node still counts as touching it (m). |
+| `cooldown` | Least time between two splashes (s). |
+| `drops` | Drops of the smallest and of the biggest splash. |
+| `splash_height`, `splash_width` | How high the biggest splash throws (m), and how far out compared to how high. |
+| `spawn_radius` | How far from the node the drops start (m): about the object's half width. |
+| `spawn_length` | Drops also start along this length behind the node (m): the front of a hull, not only the tip of the bow. |
+| `drop_size`, `drop_color` | Size (m) and color of a drop. |
+| `inherit_velocity` | Part of the object's speed the drops keep. |
+| `sideways` | 0 = drops all around, 1 = only to the sides (a bow). |
+| `foam_radius` | Foam spot left by the biggest splash (m), 0 = none. |
+| `moving_spray` | Drops per meter traveled while moving through the water, 0 = none. |
+| `max_drops` | Most drops in the air at once. |
 
 **CalmZone**
 
@@ -166,7 +205,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 
 | Group | |
 |---|---|
-| Color | Shallow and deep color, how many flat steps between them (`color_steps`), pale strip along the beach, glow of shallow water, large blotches (`color_patches`), darkening far away. |
+| Color | Shallow and deep color, how many flat steps between them (`color_steps`), pale strip along the beach, glow of shallow water, large blotches (`color_patches`), darkening far away. The beach strip, the glow and the shore foam band only show over a floor that lies flat-ish, so a floating hull under the surface isn't painted like sand. |
 | Transparency | How far you see the floor (`depth_fade_distance`), its tint and how much the water covers it in the shallows. |
 | Light | Wave shading, light through the crests, sky reflection, sun glint (smaller `sun_glint_size` = glossier), sparkles. |
 | Ripples | Wind direction and the small scrolling ripples. |
@@ -187,6 +226,7 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 - Calm zones and wakes are sent to the shader only when they change, and whether the camera is underwater is worked out once per frame on the CPU.
 - On low settings use a lighter grid, e.g. `set_grid(64, 5)`: about a quarter of the vertices of the default 128 x 6.
 - With hundreds of floating objects, call `get_height()` with fewer steps (e.g. 2), as `floater.gd` does.
+- Each WaterSplash reads the water twice per physics tick, plus once per frame for each foam ring on screen (`get_height()` with 2 steps). Drops are GPU particles, `max_drops` per node.
 - Lingering foam draws a 512 x 512 texture every frame with the wave math, plus two such textures in memory (float, about 4 MB). Halve `crest_foam_resolution` on low settings, or set `crest_foam_linger` to 0. With Compatibility the texture may be 8-bit: the foam then lingers a bit less.
 - Light shafts cost volumetric fog: turn them off on low settings, the rest of the underwater look stays.
 
@@ -199,9 +239,10 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 | `water.tscn`, `water.gd`, `water.gdshader` | The ocean. |
 | `crest_foam_memory.gdshader` | Lingering crest foam, run by `water.gd`. |
 | `water_trail.gd` | Wake behind a moving object. |
+| `water_splash.gd`, `water_splash_sheet.gdshader`, `water_splash_drops.gdshader` | Splashes: crown, foam ring and bow wave, and the drops. |
 | `calm_zone/` | Calm zone scene and script. |
 | `underwater/` | Underwater scene, script, environment, shafts, specks and vignette shaders. |
-| `demo/` | Demo scene, floater, boat, sand shader. |
+| `demo/` | Demo scene, floater, boat, dropped crate, sand shader. |
 
 [↑ Contents](#contents)
 
