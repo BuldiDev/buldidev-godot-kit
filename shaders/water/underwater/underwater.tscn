@@ -9,6 +9,13 @@
 [sub_resource type="ShaderMaterial" id="ShaftsMaterial"]
 shader = ExtResource("3_shader")
 
+[sub_resource type="Gradient" id="SpeckColors"]
+offsets = PackedFloat32Array(0, 0.87, 0.88, 1)
+colors = PackedColorArray(0.62, 0.95, 1, 0.9, 0.62, 0.95, 1, 0.9, 0.02, 0.08, 0.14, 0.6, 0.02, 0.08, 0.14, 0.6)
+
+[sub_resource type="GradientTexture1D" id="SpeckColorRamp"]
+gradient = SubResource("SpeckColors")
+
 [sub_resource type="ParticleProcessMaterial" id="SpeckProcess"]
 emission_shape = 3
 emission_box_extents = Vector3(14, 7, 14)
@@ -22,6 +29,7 @@ scale_max = 1.5
 turbulence_enabled = true
 turbulence_noise_strength = 0.2
 turbulence_noise_scale = 4.0
+color_initial_ramp = SubResource("SpeckColorRamp")
 
 [sub_resource type="ShaderMaterial" id="SpeckMaterial"]
 render_priority = 1
