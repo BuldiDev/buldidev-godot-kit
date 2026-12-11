@@ -22,6 +22,14 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 |---|---|
 | [![Underwater light shafts and specks](shaders/water/underwater.jpg)](shaders/water/README.md#6-underwater) | [![Boat and wake seen from below](shaders/water/from_below.jpg)](shaders/water/README.md#3-color-foam-and-light) |
 
+| Ship and splashes | Crate splash |
+|---|---|
+| ![Pirate ship sailing with its bow splash and wake](shaders/water/ship_splashes.gif) | ![A crate dropped into the water splashes](shaders/water/crate_splash.gif) |
+
+| Island | Underwater reef |
+|---|---|
+| ![Flying around the island and its shore foam](shaders/water/island.gif) | ![Diving along the reef under the island](shaders/water/underwater_reef.gif) |
+
 Gerstner waves, clear water, lingering crest foam, calm zones near the coast, floating objects with foam wakes and splashes, underwater light shafts, caustics and floating specks. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
 
 ## How to use
@@ -41,3 +49,7 @@ Water shader by BuldiDev (https://github.com/BuldiDev/buldidev-godot-kit)
 ```
 
 If you make something with it, tag me, I'd like to see it.
+
+## Credits
+
+The ships, palms, props and rocks in the screenshots and GIFs are from the [Pirate Kit](https://kenney.nl/assets/pirate-kit) by Kenney (CC0). They are not included in the kit.
