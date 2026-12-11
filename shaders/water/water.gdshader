@@ -91,6 +91,8 @@ uniform float shore_wash_depth = 0.12;
 // Wide broken band along the shore, over water shallower than this (m); 0 = off.
 // It reaches further when a crest passes and pulls back in the troughs.
 uniform float shore_foam_depth = 1.2;
+// Small specks of foam scattered over the whole sea, a little thicker in some areas (0 = off)
+uniform float scattered_foam : hint_range(0.0, 0.5) = 0.12;
 
 group_uniforms Underside;
 // Surface seen from below: inside Snell's window (a ~48° cone above the camera) you see the
@@ -162,6 +164,11 @@ uniform vec4 trail_bounds[MAX_TRAILS];
 uniform int trail_count = 0;
 // Whether the camera is below the surface, worked out once per frame by OceanWater.
 uniform bool camera_below_water = false;
+// Crest foam memory (crest_foam_memory.gdshader), when OceanWater.crest_foam_linger is above 0:
+// how much crest foam each flat point still holds, over a square around the camera.
+//   crest_foam_area.xy = x, z of the square's center, .z = its side (m), .w = 1 on, 0 off
+uniform sampler2D crest_foam_memory : filter_linear, repeat_disable;
+uniform vec4 crest_foam_area = vec4(0.0);
 group_uniforms;
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
@@ -194,6 +201,11 @@ const float foam_edge_wobble = 1.0;
 const float contact_foam_rise = 1.5;
 // how much the shore band widens per meter of crest passing (and narrows in a trough)
 const float shore_foam_breath = 1.5;
+// Scattered foam: size of the specks compared to the foam pattern, size of the areas with more
+// or fewer specks (m), and where they fade out far away (m), before they would flicker
+const float scattered_foam_scale = 1.4;
+const float scattered_foam_area = 14.0;
+const vec2 scattered_foam_fade = vec2(80.0, 180.0);
 // Darkening with the distance: starts and ends (m)
 const float dark_near = 70.0;
 const float dark_far = 300.0;
@@ -202,6 +214,9 @@ const float snell_window = 0.66;
 const float underside_refraction = 0.03;
 // How much the ripples bend the floor seen through the water (screen fraction per meter).
 const float floor_refraction = 0.012;
+// Crest foam memory: it fades out over this last part of the square (0-0.5 of the side), so
+// its edge doesn't show
+const float crest_memory_edge = 0.1;
 // Where a ring starts blending into the coarser one outside (0 = right after the inner
 // edge, 1 = only at the outer edge)
 const float lod_morph_start = 0.4;
@@ -357,6 +372,19 @@ float cell_edge(vec2 p, float t) {
 	return d2 - d1;
 }
 
+// Crest foam (0-1) at the flat point p: where the surface folds right now, and what the crest
+// foam memory still holds there, if it's on.
+float crest_amount(vec2 p, float squeeze) {
+	float crest = 1.0 - smoothstep(crest_foam_start, crest_foam_end, squeeze);
+	if (crest_foam_area.w > 0.0) {
+		vec2 uv = (p - crest_foam_area.xy) / crest_foam_area.z + 0.5;
+		vec2 edge = min(uv, 1.0 - uv);
+		float inside = smoothstep(0.0, crest_memory_edge, min(edge.x, edge.y));
+		crest = max(crest, texture(crest_foam_memory, clamp(uv, 0.0, 1.0)).r * inside);
+	}
+	return crest;
+}
+
 // Foam is a noise texture (cells). `amount` (0-1) is how much foam we want here: with a
 // small amount only the brightest parts of the texture become foam, with 1 all of it does.
 float foam_pattern(float amount, float pattern) {
@@ -494,7 +522,7 @@ void fragment() {
 		// Foam from below: the same crest foam and wakes as on top, seen through. Light comes
 		// through the bubbles softened and a little blue, so they read as pale patches.
 		float pattern_u = texture(foam_texture, flat_pos * foam_scale + wind_u * foam_speed * TIME).r;
-		float foam_u = foam_pattern(1.0 - smoothstep(crest_foam_start, crest_foam_end, squeeze), pattern_u);
+		float foam_u = foam_pattern(crest_amount(flat_pos, squeeze), pattern_u);
 		foam_u = max(foam_u, trail_wake(world_water.xz, pattern_u).x);
 		vec3 foam_seen = mix(underside_sky_color, foam_color, 0.6) * (0.6 + 0.4 * window);
 		EMISSION = mix(EMISSION, foam_seen, foam_u * underside_foam);
@@ -543,11 +571,23 @@ void fragment() {
 		vec2 foam_drift = wind * foam_speed * TIME;
 		float pattern = texture(foam_texture, flat_pos * foam_scale + foam_drift).r;
 		float edge_noise = texture(foam_texture, flat_pos * foam_edge_scale - foam_drift).r;
-		// on crests that fold over
-		float crest = 1.0 - smoothstep(crest_foam_start, crest_foam_end, squeeze);
+		// on crests that fold over, and left behind them if the memory is on
+		float crest = crest_amount(flat_pos, squeeze);
 		// thin line where the water touches the beach
 		float wash = 1.0 - smoothstep(shore_wash_depth * 0.6, shore_wash_depth, vertical_depth);
 		float foam = max(foam_pattern(crest, pattern), wash);
+		// small specks everywhere: the same pattern, smaller and drifting a bit slower, so they
+		// don't line up with the crest foam
+		// (two layers at odd scales and angles, so the specks don't sit on a regular grid)
+		vec2 sp = flat_pos * foam_scale * scattered_foam_scale - foam_drift * 0.5;
+		float specks = texture(foam_texture, sp + vec2(0.37, 0.71)).r
+				* texture(foam_texture, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * sp * 0.73 + vec2(0.11, 0.53)).r;
+		specks = sqrt(specks);
+		// clumps: whole areas without specks, others with more
+		float clumps = smoothstep(0.35, 0.8, noise2(flat_pos / scattered_foam_area + 7.3));
+		float speck_amount = scattered_foam * clumps * 4.0
+				* (1.0 - smoothstep(scattered_foam_fade.x, scattered_foam_fade.y, cam_dist));
+		foam = max(foam, foam_pattern(speck_amount, specks));
 		// wide band along the shore: solid near the beach, breaking up into patches outwards
 		float reach = shore_foam_depth * max(1.0 + rise * shore_foam_breath, 0.3);
 		// only over a floor that lies flat-ish (a beach), not on the steep sides of floating

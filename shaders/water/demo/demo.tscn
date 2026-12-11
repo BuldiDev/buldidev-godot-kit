@@ -124,6 +124,7 @@ shadow_enabled = true
 
 [node name="Water" parent="." unique_id=1372986313 node_paths=PackedStringArray("sun") instance=ExtResource("1_water")]
 sun = NodePath("../Sun")
+crest_foam_linger = 3.0
 
 [node name="SeaFloor" type="MeshInstance3D" parent="." unique_id=33402027]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -12, 0)

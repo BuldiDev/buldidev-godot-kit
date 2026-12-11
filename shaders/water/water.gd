@@ -10,7 +10,9 @@ extends Node3D
 ##    them, together with the time and every CalmZone, to the shader each frame.
 ## 3. Sends the wakes of every WaterTrail (water_trail.gd) to the shader, which draws them
 ##    as foam.
-## 4. Answers get_height(): the water height at any point, computed with the same wave math
+## 4. If crest_foam_linger is above 0, keeps a texture that remembers where crests folded
+##    (crest_foam_memory.gdshader), so their foam stays on the water after they pass.
+## 5. Answers get_height(): the water height at any point, computed with the same wave math
 ##    as the shader, so a floating object sits exactly on the water you see.
 ##
 ## Words used here (see also the top of water.gdshader):
@@ -37,6 +39,9 @@ const CALM_ZONE_GROUP := &"calm_zone"
 const MAX_TRAIL_POINTS := 128
 ## Trails the shader can read (MAX_TRAILS in water.gdshader).
 const MAX_TRAILS := 16
+## How fast remembered crest foam spreads into the water around it (per second).
+const CREST_FOAM_SPREAD := 0.6
+const CREST_FOAM_SHADER := preload("crest_foam_memory.gdshader")
 
 ## Waves of each sea state (same format as `waves`): Calm, Lively, Rough.
 const SEA_STATES: Array[Array] = [
@@ -81,6 +86,24 @@ const SEA_STATES: Array[Array] = [
 @export var sun: DirectionalLight3D
 ## Waves move in the editor too, not only in the game.
 @export var animate_in_editor: bool = true
+## Seconds the foam of a folding crest stays on the water after the crest has passed, thinning
+## out into patches (0 = off: foam only while the crest folds). See crest_foam_memory.gdshader.
+@export_range(0.0, 20.0, 0.1, "suffix:s") var crest_foam_linger: float = 0.0:
+	set(value):
+		crest_foam_linger = value
+		if is_node_ready():
+			_setup_foam_memory()
+## Side of the square of sea around the camera where crest foam stays (m). Past it foam is only
+## on the folding crests.
+@export var crest_foam_area: float = 256.0:
+	set(value):
+		crest_foam_area = maxf(value, 1.0)
+## Texels per side of that square: crest_foam_area / crest_foam_resolution = meters per texel.
+@export var crest_foam_resolution: int = 512:
+	set(value):
+		crest_foam_resolution = clampi(value, 16, 4096)
+		if is_node_ready():
+			_setup_foam_memory()
 
 @onready var surface: MeshInstance3D = $Surface
 
@@ -105,11 +128,18 @@ var _trail_count: int = 0
 var _calm_sent_x := PackedVector4Array()
 var _calm_sent_z := PackedVector4Array()
 var _camera_below: bool = false
+## Crest foam memory: two textures taking turns (one reads the other), their materials, which
+## one draws next, and the center of the last one drawn.
+var _memory: Array[SubViewport] = []
+var _memory_mat: Array[ShaderMaterial] = []
+var _memory_turn: int = 0
+var _memory_center := Vector2.ZERO
 
 
 func _ready() -> void:
 	surface.mesh = _build_mesh()
 	_mat = surface.material_override as ShaderMaterial
+	_setup_foam_memory()
 	_push_waves()
 	_push_calm_zones()
 	_push_grid()
@@ -140,6 +170,9 @@ func _notification(what: int) -> void:
 		_mat.set_shader_parameter("time", 0.0)
 		_mat.set_shader_parameter("camera_below_water", false)
 		_mat.set_shader_parameter("trail_count", 0)
+		# the memory texture belongs to this run only
+		_mat.set_shader_parameter("crest_foam_memory", null)
+		_mat.set_shader_parameter("crest_foam_area", Vector4.ZERO)
 		_camera_below = false
 		_trail_count = 0
 	elif what == NOTIFICATION_EDITOR_POST_SAVE:
@@ -155,7 +188,7 @@ func _process(delta: float) -> void:
 	var camera := _editor_camera() if Engine.is_editor_hint() else get_viewport().get_camera_3d()
 	if animate_in_editor or not Engine.is_editor_hint():
 		wave_time += delta
-		_mat.set_shader_parameter("time", wave_time)
+		_set_wave_param("time", wave_time)
 	if camera:
 		var snap := _coarsest_step()
 		var p := camera.global_position
@@ -167,6 +200,7 @@ func _process(delta: float) -> void:
 		if below != _camera_below:
 			_camera_below = below
 			_mat.set_shader_parameter("camera_below_water", below)
+		_update_foam_memory(p, delta)
 
 
 ## Water height (world y) at world_pos, with the same wave math as wave_offset() in water.gdshader.
@@ -239,9 +273,9 @@ func _push_calm_zones() -> void:
 		return
 	_calm_sent_x = _calm_x.duplicate()
 	_calm_sent_z = _calm_z.duplicate()
-	_mat.set_shader_parameter("calm_row_x", _calm_x)
-	_mat.set_shader_parameter("calm_row_z", _calm_z)
-	_mat.set_shader_parameter("calm_count", _calm_count)
+	_set_wave_param("calm_row_x", _calm_x)
+	_set_wave_param("calm_row_z", _calm_z)
+	_set_wave_param("calm_count", _calm_count)
 
 
 ## Packs the points of every WaterTrail for the shader, oldest first: x, z, age 0-1 and the
@@ -316,11 +350,90 @@ func _push_waves() -> void:
 		shape[_shape.size() - 1] = _shape.back()
 		size[_size.size() - 1] = _size.back()
 		total += w.z
-	_mat.set_shader_parameter("wave_shape", shape)
-	_mat.set_shader_parameter("wave_size", size)
-	_mat.set_shader_parameter("wave_count", _shape.size())
+	_set_wave_param("wave_shape", shape)
+	_set_wave_param("wave_size", size)
+	_set_wave_param("wave_count", _shape.size())
 	# the waves lift the surface: without a margin the mesh would vanish at the screen edges
 	surface.extra_cull_margin = total + 1.0
+
+
+## Sets a wave, calm zone or clock uniform on the water and on the crest foam memory, which
+## repeats the wave math.
+func _set_wave_param(param: StringName, value: Variant) -> void:
+	_mat.set_shader_parameter(param, value)
+	for m in _memory_mat:
+		m.set_shader_parameter(param, value)
+
+
+## Builds the crest foam memory, or removes it when crest_foam_linger is 0. Two SubViewports
+## with a ColorRect each, drawing crest_foam_memory.gdshader: each one reads the other's last
+## picture. They are internal children, never saved in the scene.
+func _setup_foam_memory() -> void:
+	var on := crest_foam_linger > 0.0
+	var res := crest_foam_resolution
+	if on and _memory.size() == 2 and _memory[0].size == Vector2i(res, res):
+		return
+	for vp in _memory:
+		vp.queue_free()
+	_memory.clear()
+	_memory_mat.clear()
+	_mat.set_shader_parameter("crest_foam_memory", null)
+	_mat.set_shader_parameter("crest_foam_area", Vector4.ZERO)
+	if not on:
+		return
+	for i in 2:
+		var vp := SubViewport.new()
+		vp.size = Vector2i(res, res)
+		vp.disable_3d = true
+		# float texture: the foam fades by tiny steps every frame
+		vp.use_hdr_2d = true
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		var rect := ColorRect.new()
+		rect.size = Vector2(res, res)
+		var m := ShaderMaterial.new()
+		m.shader = CREST_FOAM_SHADER
+		rect.material = m
+		vp.add_child(rect)
+		add_child(vp, false, Node.INTERNAL_MODE_BACK)
+		_memory.append(vp)
+		_memory_mat.append(m)
+	_memory_mat[0].set_shader_parameter("previous", _memory[1].get_texture())
+	_memory_mat[1].set_shader_parameter("previous", _memory[0].get_texture())
+	_memory_turn = 0
+	# the memory repeats the wave math: give it what the water already has
+	for param: StringName in [&"wave_shape", &"wave_size", &"wave_count", &"time", &"calm_row_x", &"calm_row_z", &"calm_count"]:
+		for m in _memory_mat:
+			m.set_shader_parameter(param, _mat.get_shader_parameter(param))
+
+
+## Draws the next crest foam memory around the camera at world position cam, and points the
+## water at it. The square moves by whole texels, so the stored foam never slides or blurs.
+func _update_foam_memory(cam: Vector3, delta: float) -> void:
+	if _memory.is_empty():
+		return
+	var res := crest_foam_resolution
+	var texel := crest_foam_area / res
+	var center := Vector2(snappedf(cam.x, texel), snappedf(cam.z, texel))
+	var m := _memory_mat[_memory_turn]
+	m.set_shader_parameter("area", Vector4(center.x, center.y, crest_foam_area, 1.0 / res))
+	m.set_shader_parameter("previous_center", _memory_center)
+	m.set_shader_parameter("camera_xz", Vector2(cam.x, cam.z))
+	m.set_shader_parameter("decay", exp(-delta / crest_foam_linger))
+	m.set_shader_parameter("spread", 1.0 - exp(-delta * CREST_FOAM_SPREAD))
+	# Compatibility may give an 8-bit texture: there small fades round back to the same value
+	# and the foam would never go, so take away at least half a step
+	var min_step := delta * 0.02
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		min_step = maxf(min_step, 0.6 / 255.0)
+	m.set_shader_parameter("min_step", min_step)
+	m.set_shader_parameter("crest_foam_start", _mat.get_shader_parameter("crest_foam_start"))
+	m.set_shader_parameter("crest_foam_end", _mat.get_shader_parameter("crest_foam_end"))
+	var vp := _memory[_memory_turn]
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_mat.set_shader_parameter("crest_foam_memory", vp.get_texture())
+	_mat.set_shader_parameter("crest_foam_area", Vector4(center.x, center.y, crest_foam_area, 1.0))
+	_memory_center = center
+	_memory_turn = 1 - _memory_turn
 
 
 ## In the editor the grid follows the 3D view's camera: the shader blends the rings from the

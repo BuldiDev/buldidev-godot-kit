@@ -2,9 +2,7 @@
 
 Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floating objects with foam wakes and an underwater look with light shafts, caustics and floating specks. From the game I'm working on.
 
-![Water demo](screenshot.jpg)
-
-*The island and sea life in the screenshots are from [Aquatic Animal Models](https://rkuhlf-assets.itch.io/aquatic-animal-models) by Riley and are not included.*
+![Water demo: the island with its shore foam, floating objects and the boat's wake](screenshot.jpg)
 
 **Download:** `water-x.y.z.zip` in [Releases](https://github.com/BuldiDev/buldidev-godot-kit/releases) has the files the water needs plus the demo scene (no images). Extract it in your project root.
 
@@ -48,15 +46,22 @@ Works with Forward+, Mobile and Compatibility. The underwater light shafts need 
 
 - **Color**: the depth buffer tells how much water the camera looks through. Shallow is turquoise, deep is blue, with soft blotches so the open sea isn't one flat color.
 - **Clear water**: the floor shows through for several meters, bent a little by the ripples and tinted more and more with the water color as it gets deeper.
-- **Foam**: on steep crests, a wide broken band along the shore that reaches further when a crest passes, around objects touching the water and in the wakes of moving objects.
+- **Foam**: on crests that fold over, small specks scattered over the whole sea in loose clumps, a wide broken band along the shore that reaches further when a crest passes, around objects touching the water and in the wakes of moving objects.
+- **Lingering foam** (optional, `crest_foam_linger`): the foam of a folding crest stays on the water after the crest has passed and thins out into smaller and smaller patches. It stays with the water, not with the crest, and doesn't slide when the camera moves.
 - **Light**: crest glow toward the sun, sky reflection, sharp sun glint, sparkles from a scrolling normal map.
 - **From below**: rippled surface, the world above bent inside Snell's window, the water mirrored outside it, crest foam and wakes as pale patches.
+
+![The boat and its wake seen from below, inside Snell's window](from_below.jpg)
+
+### Lingering foam
+
+Set `crest_foam_linger` on the water node (seconds, 0 = off; the demo uses 3). A texture around the camera (`crest_foam_area` meters, `crest_foam_resolution` texels per side) remembers where crests folded: every frame it spreads a little, fades, and takes the crests folding right now (`crest_foam_memory.gdshader`). The water uses it as the amount of crest foam, so as it fades the foam breaks into smaller cells instead of turning grey. Past the edge of the square foam is only on the folding crests; the edge fades out, so it doesn't show.
 
 [↑ Contents](#contents)
 
 ## 4. Calm zones
 
-![Calm zone around the island: flat water near the shore, full waves outside](calm_zone.jpg)
+![Calm zone around the island: flat water and a broken foam band near the shore, full waves outside](calm_zone.jpg)
 
 Each `CalmZone` is a disc; scale it on X and Z for an ellipse. `water.gd` sends them to the shader every frame and the waves shrink inside. Where zones overlap the calmest wins, so a few of them can follow a coastline. The green disc only shows in the editor.
 
@@ -81,11 +86,13 @@ var h: float = $Water.get_height(global_position)
 
 Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, at its stern. While it moves it drops a point every `spacing` meters; `water.gd` sends the points to the shader, which draws foam along them: two sharp arms on the sides and churned, lighter water in the middle, widening and breaking up as it ages. No textures or particles. The demo boat (`demo/boat.gd`) sails in a circle with one.
 
+![The demo boat's wake along the island's shore foam](wake.jpg)
+
 [↑ Contents](#contents)
 
 ## 6. Underwater
 
-![Underwater: light shafts from the sun, caustics on the sand](underwater.jpg)
+![Underwater: light shafts from the sun, floating specks, caustics on the sand](underwater.jpg)
 
 `underwater/underwater.tscn` switches the camera to an underwater environment when it goes below the surface:
 
@@ -104,6 +111,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 ## 7. The demo scene
 
 - A sand island and sea floor (Godot primitives) with caustics and seaweed patches (`demo/sand.gdshader`), and a calm zone around the island.
+- Lingering crest foam on (3 s).
 - A crate, a barrel and a buoy floating in the calm zone.
 - A boat sailing around the island, leaving a wake.
 - An `AnimationPlayer` flying the camera above and below the water.
@@ -122,6 +130,8 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | `horizon_distance` | How far the flat border goes. |
 | `sun` | Light used for glint, sparkles, crest glow and the underwater shafts. |
 | `animate_in_editor` | Waves move in the editor too. |
+| `crest_foam_linger` | Seconds crest foam stays on the water after the crest has passed (0 = off). |
+| `crest_foam_area`, `crest_foam_resolution` | Side of the square around the camera where foam lingers (m) and its texels per side. |
 | `set_hull()` | Hides the water inside a boat hull. |
 
 **CalmZone**
@@ -160,7 +170,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | Transparency | How far you see the floor (`depth_fade_distance`), its tint and how much the water covers it in the shallows. |
 | Light | Wave shading, light through the crests, sky reflection, sun glint (smaller `sun_glint_size` = glossier), sparkles. |
 | Ripples | Wind direction and the small scrolling ripples. |
-| Foam | Color, pattern, foam on crests, line around objects, line on the beach, band along the shore (`shore_foam_depth`, 0 = off). Wakes use the same pattern. |
+| Foam | Color, pattern, foam on crests (`crest_foam_start`, `crest_foam_end`), specks over the whole sea (`scattered_foam`, 0 = off), line around objects, line on the beach, band along the shore (`shore_foam_depth`, 0 = off). Wakes use the same pattern. |
 | Underside | The surface seen from below: how much foam shows through it (`underside_foam`) and an optional net of light lines (`underside_lines`, off by default, and `underside_line_size`). |
 | Set_by_OceanWater | Written by the script every frame: leave it. |
 
@@ -177,6 +187,7 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 - Calm zones and wakes are sent to the shader only when they change, and whether the camera is underwater is worked out once per frame on the CPU.
 - On low settings use a lighter grid, e.g. `set_grid(64, 5)`: about a quarter of the vertices of the default 128 x 6.
 - With hundreds of floating objects, call `get_height()` with fewer steps (e.g. 2), as `floater.gd` does.
+- Lingering foam draws a 512 x 512 texture every frame with the wave math, plus two such textures in memory (float, about 4 MB). Halve `crest_foam_resolution` on low settings, or set `crest_foam_linger` to 0. With Compatibility the texture may be 8-bit: the foam then lingers a bit less.
 - Light shafts cost volumetric fog: turn them off on low settings, the rest of the underwater look stays.
 
 [↑ Contents](#contents)
@@ -186,6 +197,7 @@ Values almost nobody changes are constants under "Fixed values" in the shader. T
 | Path | |
 |---|---|
 | `water.tscn`, `water.gd`, `water.gdshader` | The ocean. |
+| `crest_foam_memory.gdshader` | Lingering crest foam, run by `water.gd`. |
 | `water_trail.gd` | Wake behind a moving object. |
 | `calm_zone/` | Calm zone scene and script. |
 | `underwater/` | Underwater scene, script, environment, shafts, specks and vignette shaders. |
