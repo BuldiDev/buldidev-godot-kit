@@ -4,7 +4,7 @@ Stylized ocean for Godot 4.7: Gerstner waves, calm zones near the coast, floatin
 
 ![Water demo: the island with its shore foam, floating objects and the boat's wake](screenshot.jpg)
 
-**Download:** `water-x.y.z.zip` in [Releases](https://github.com/BuldiDev/buldidev-godot-kit/releases) has the files the water needs plus the demo scene (no images). Extract it in your project root.
+**Download:** in [Releases](https://github.com/BuldiDev/buldidev-godot-kit/releases), `water-x.y.z.zip` has the files the water needs plus the demo scene (no images): extract it in your project root. `water-x.y.z-demo-project.zip` is a complete Godot project with the demo, ready to run: import its `project.godot` and press F5.
 
 **Demo:** open `demo/demo.tscn` and press F6. The camera flies over the water, dives and swims over the sea floor.
 

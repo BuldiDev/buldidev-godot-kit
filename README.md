@@ -30,7 +30,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 |---|---|
 | ![Flying around the island and its shore foam](shaders/water/island.gif) | ![Diving along the reef under the island](shaders/water/underwater_reef.gif) |
 
-Gerstner waves, clear water, lingering crest foam, calm zones near the coast, floating objects with foam wakes and splashes, underwater light shafts, caustics and floating specks. [Read the guide](shaders/water/README.md#contents) or [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases).
+Gerstner waves, clear water, lingering crest foam, calm zones near the coast, floating objects with foam wakes and splashes, underwater light shafts, caustics and floating specks. [Read the guide](shaders/water/README.md#contents), [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases) or the complete demo project, ready to open in Godot.
 
 ## How to use
 
