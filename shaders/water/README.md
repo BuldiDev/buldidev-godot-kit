@@ -84,7 +84,7 @@ var h: float = $Water.get_height(global_position)
 
 ### Wakes
 
-Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, at its stern. While it moves it drops a point every `spacing` meters; `water.gd` sends the points to the shader, which draws foam along them: two sharp arms on the sides and churned, lighter water in the middle, widening and breaking up as it ages. No textures or particles. The demo boat (`demo/boat.gd`) sails in a circle with one.
+Add a `Node3D` with `water_trail.gd` (`WaterTrail`) under anything that moves, at its stern. While it moves it drops a point every `spacing` meters; `water.gd` sends the points to the shader, which draws foam along them: two sharp arms on the sides and churned, lighter water in the middle, widening and breaking up as it ages. The faster the object goes, the wider the wake it leaves (`full_speed`, `slow_width`). No textures or particles. The demo boat (`demo/boat.gd`) sails in a circle with one.
 
 ![The demo boat's wake along the island's shore foam](wake.jpg)
 
@@ -100,7 +100,7 @@ A splash is a few layers, each with its own timing:
 - a **jet**, a few big drops shooting straight up a moment later;
 - a **spot of foam** left on the water that breaks up like crest foam (needs `crest_foam_linger` above 0).
 
-For a boat, put it at the bow and set `bow_wave`: a sheet of water peels off each side of the hull while it moves, with bumps running back along it, and frays into spray at the back. `moving_spray` adds drops thrown from it all the time.
+For a boat, put it at the bow and set `bow_wave`: a sheet of water peels off each side of the hull while it moves, with bumps running back along it, and frays into spray at the back. `moving_spray` adds drops thrown from it all the time. Both follow the speed: going faster, the sheet gets higher, wider and longer (full size at `bow_wave_speed`), and the spray throws more drops, bigger, higher and farther (`spray_speed`).
 
 Call `splash(strength)` to make one from code (a cannonball), and `$Water.add_foam(position, radius)` for a foam spot alone.
 
@@ -131,7 +131,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 - A sand island and sea floor (Godot primitives) with caustics and seaweed patches (`demo/sand.gdshader`), and a calm zone around the island.
 - Lingering crest foam on (3 s).
 - A crate, a barrel and a buoy floating in the calm zone, and a crate further out that is dropped into the water every 7 seconds and splashes.
-- A boat sailing around the island, leaving a wake, with spray and splashes at its bow.
+- A boat sailing around the island, slowing down and speeding up every 16 seconds (`throttle_period`), leaving a wake, with spray and splashes at its bow that change with its speed.
 - An `AnimationPlayer` flying the camera above and below the water.
 
 [↑ Contents](#contents)
@@ -158,6 +158,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 |---|---|
 | `crown_size`, `crown_time` | Radius of the biggest crown (m, 0 = no crown, foam ring and jet) and how long it lasts (s). |
 | `bow_wave`, `bow_wave_width`, `bow_wave_speed` | Length of the sheet along each side of the hull (m, 0 = none), half width of the hull there, speed at which it's full size. |
+| `bow_wave_short` | Length of the sheet when the hull barely moves, compared to `bow_wave` (1 = always as long). |
 | `bow_wave_beam`, `bow_wave_entry` | For a pointed hull: half width at its widest and how far behind the bow it gets there (m), so the sheet starts along the hull's side as it widens. 0 = as wide all along (a box). |
 | `min_speed`, `full_speed` | Speed into the water (m/s) of the smallest and of the biggest splash. |
 | `reach` | How far above or below the surface the node still counts as touching it (m). |
@@ -170,7 +171,8 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | `inherit_velocity` | Part of the object's speed the drops keep. |
 | `sideways` | 0 = drops all around, 1 = only to the sides (a bow). |
 | `foam_radius` | Foam spot left by the biggest splash (m), 0 = none. |
-| `moving_spray` | Drops per meter traveled while moving through the water, 0 = none. |
+| `moving_spray` | Drops per meter traveled while moving through the water, 0 = none: faster = more drops each second. |
+| `spray_speed`, `spray_strength` | Speed (m/s) at which the steady spray is biggest, and how big it is slow (x) and at that speed (y), as a splash strength 0-1: drop size, height and distance. |
 | `max_drops` | Most drops in the air at once. |
 
 **CalmZone**
@@ -189,6 +191,7 @@ For sharp shafts raise the volumetric fog resolution in Project Settings > Rende
 | `spread` | How much wider it gets as it ages (1 = twice as wide). |
 | `spacing` | Meters between points: lower = smoother curves, more points. |
 | `min_speed` | Below this speed (m/s) no wake is left. |
+| `full_speed`, `slow_width` | Speed (m/s) at which the wake is `width` wide, and how wide it is at `min_speed` compared to `width` (1 = same width at any speed). |
 
 **Underwater**
 

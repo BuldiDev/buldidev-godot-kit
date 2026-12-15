@@ -331,9 +331,10 @@ func _push_calm_zones() -> void:
 
 
 ## Packs the points of every WaterTrail for the shader, oldest first: x, z, age 0-1 and the
-## half width there (the wake widens as it ages). A moving trail also gets its object's
-## current position as the newest point, so the wake starts right behind it. For each trail
-## the shader also gets where its points end and the rectangle around the wake.
+## half width there (the wake widens as it ages, and is wider where the object went faster).
+## A moving trail also gets its object's current position as the newest point, so the wake
+## starts right behind it. For each trail the shader also gets where its points end and the
+## rectangle around the wake.
 func _push_trails() -> void:
 	_trail.resize(MAX_TRAIL_POINTS)
 	_trail_end.resize(MAX_TRAILS)
@@ -353,11 +354,11 @@ func _push_trails() -> void:
 		for n in range(maxi(points.size() - room, 0), points.size()):
 			var q := points[n]
 			var age := trail.age_of(q.w)
-			_trail[count] = Vector4(q.x, q.z, age, trail.width * (1.0 + trail.spread * age))
+			_trail[count] = Vector4(q.x, q.z, age, trail.width_at(q.y, age))
 			count += 1
 		if moving and count < MAX_TRAIL_POINTS and count > first:
 			var p := trail.global_position
-			_trail[count] = Vector4(p.x, p.z, 0.0, trail.width)
+			_trail[count] = Vector4(p.x, p.z, 0.0, trail.width_at(trail.speed_factor(), 0.0))
 			count += 1
 		if count - first < 2:
 			count = first  # a single point draws nothing

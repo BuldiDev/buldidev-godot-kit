@@ -75,11 +75,19 @@ const JET_DELAY := 0.14
 @export var bow_wave_beam: float = 0.0
 ## How far behind the bow the hull gets to its widest (m).
 @export var bow_wave_entry: float = 2.0
-## Speed (m/s) at which the bow wave is full size.
+## Speed (m/s) at which the bow wave is full size: as high, as wide and as long as it gets.
 @export var bow_wave_speed: float = 6.0
+## Length of the bow wave when the hull barely moves, compared to bow_wave: it stretches back
+## to its full length as the speed grows to bow_wave_speed. 1 = always as long.
+@export_range(0.0, 1.0) var bow_wave_short: float = 0.4
 ## Drops thrown per meter traveled while the node moves through the water (a bow's steady
-## spray); 0 = none.
+## spray); 0 = none. Faster = more drops each second.
 @export var moving_spray: float = 0.0
+## Speed (m/s) at which the steady spray throws its biggest drops, highest and farthest.
+@export var spray_speed: float = 8.0
+## How big the steady spray is when slow (x) and at spray_speed (y), as a splash strength:
+## 0 = smallest splash, 1 = biggest.
+@export var spray_strength: Vector2 = Vector2(0.05, 0.5)
 @export_group("")
 ## Most drops in the air at once, all splashes of this node together.
 @export var max_drops: int = 320
@@ -158,7 +166,8 @@ func _physics_process(delta: float) -> void:
 		if _spray_due >= 1.0:
 			var n := int(_spray_due)
 			_spray_due -= n
-			_throw(n, 0.1, surface)
+			var k := clampf(flat_speed / maxf(spray_speed, 0.01), 0.0, 1.0)
+			_throw(n, lerpf(spray_strength.x, spray_strength.y, k), surface)
 	# the bow wave grows and shrinks smoothly with the speed
 	var target := clampf(flat_speed / maxf(bow_wave_speed, 0.01), 0.0, 1.0) if touching else 0.0
 	_bow_strength = lerpf(_bow_strength, target, 1.0 - exp(-4.0 * delta))
@@ -186,6 +195,8 @@ func _process(delta: float) -> void:
 		m.visible = _bow_strength > 0.03
 		if m.visible:
 			m.set_instance_shader_parameter(&"strength", _bow_strength)
+			# longer the faster the hull goes
+			m.set_instance_shader_parameter(&"size", bow_wave * lerpf(bow_wave_short, 1.0, _bow_strength))
 			# the sheet starts at the water, whatever the hull does
 			m.global_position.y = _bow_surface - 0.05
 

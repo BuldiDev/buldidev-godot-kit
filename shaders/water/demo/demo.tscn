@@ -193,6 +193,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0, 0)
 script = ExtResource("6_boat")
 water = NodePath("../Water")
 sample_radius = 1.5
+throttle_period = 16.0
 
 [node name="Hull" type="MeshInstance3D" parent="Boat" unique_id=1005720273]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
@@ -221,12 +222,14 @@ foam_radius = 1.6
 bow_wave = 2.6
 bow_wave_speed = 5.0
 moving_spray = 25.0
+spray_speed = 5.0
 max_drops = 700
 
 [node name="Trail" type="Node3D" parent="Boat" unique_id=1861440465]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1.6)
 script = ExtResource("7_trail")
 width = 1.0
+full_speed = 5.0
 
 [node name="Camera" type="Camera3D" parent="." unique_id=1072554710]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 26)
