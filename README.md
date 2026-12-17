@@ -7,6 +7,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 | Section | Piece | |
 |---|---|---|
 | [shaders](shaders/) | [Water](shaders/water/) | Stylized ocean, calm zones, floating objects with wakes and splashes, underwater look. [Guide](shaders/water/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
+| [shaders](shaders/) | [Sky tear](shaders/sky_tear/) | Draw a line on the sky: it rips along it like paper and a second sky shows through. [Guide](shaders/sky_tear/README.md#contents) |
 | [systems](systems/) | | coming soon |
 | [tools](tools/) | | coming soon |
 
@@ -32,6 +33,12 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 
 Gerstner waves, clear water, lingering crest foam, calm zones near the coast, floating objects with foam wakes and splashes, underwater light shafts, caustics and floating specks. [Read the guide](shaders/water/README.md#contents), [download the zip](https://github.com/BuldiDev/buldidev-godot-kit/releases) or the complete demo project, ready to open in Godot.
 
+## Sky tear
+
+[![The sky torn open, a nebula and a planet behind it](shaders/sky_tear/screenshot.jpg)](shaders/sky_tear/README.md#contents)
+
+Lines drawn across the sky, a rip that runs along each one with paper edges and flying scraps, and a second sky behind. Several tears at once, and they merge where they cross. It tears whatever sky your scene has, the second one is a built-in nebula or your own panorama, and meshes can come out of a tear. [Read the guide](shaders/sky_tear/README.md#contents).
+
 ## How to use
 
 1. Open the repo in Godot 4.7+ to try the demos.
@@ -53,3 +60,5 @@ If you make something with it, tag me, I'd like to see it.
 ## Credits
 
 The ships, palms, props and rocks in the screenshots and GIFs are from the [Pirate Kit](https://kenney.nl/assets/pirate-kit) by Kenney (CC0). They are not included in the kit.
+
+The sword in the sky tear demo is the [Antique Estoc](https://polyhaven.com/a/antique_estoc) from Poly Haven (CC0). It is included, in `shaders/sky_tear/demo/sword/`.

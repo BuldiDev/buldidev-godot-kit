@@ -1,0 +1,8 @@
+Antique Estoc
+Model by Ulan Cabanilla, textures by James Ray Cock, published by Poly Haven
+https://polyhaven.com/a/antique_estoc
+
+License: Creative Commons Zero (CC0)
+http://creativecommons.org/publicdomain/zero/1.0/
+
+glTF with 1k textures, as downloaded from Poly Haven.
