@@ -217,6 +217,9 @@ void fragment() {
 	float weight_sum = 0.0;
 	vec3 pull_sum = vec3(0.0);     // direction away from the rip, times the gap's half width
 	float facing_sum = 0.0;        // how much that direction faces the light
+	// the same for a pixel inside the gap, where it has a flap on each side: it goes from one
+	// flap's to the other's across the gap, with no jump on the rip
+	float gap_facing_sum = 0.0;
 	float open_sum = 0.0;          // 0 where the rip hasn't arrived yet
 	float ray_sum = 0.0;
 	vec3 line_light = vec3(0.0);   // hidden inside the gaps
@@ -258,7 +261,8 @@ void fragment() {
 			float half_width;
 			float open;
 			float flap;
-			float edge = tear_edge(t, dist, above, along, half_width, open, flap);
+			float across;
+			float edge = tear_edge(t, dist, above, along, half_width, open, flap, across);
 			float along_rad = along * line_length;
 			// 1 beside the arc, down to 0 straight past one of its ends: what an arc does to
 			// its sides stops there, or the two sides would meet in a seam past the tips
@@ -277,6 +281,7 @@ void fragment() {
 			weight_sum += weight;
 			pull_sum += outward * half_width * weight;
 			facing_sum += dot(outward, sun) * weight;
+			gap_facing_sum += dot(normal, sun) * beside * across * weight;
 			open_sum += open * weight;
 			// rays leaking out over the first sky, perpendicular to the rip
 			float streaks = noise1(along_rad * 55.0 + flap * 20.0 + seed + TIME * 0.35) * 0.65
@@ -348,7 +353,7 @@ void fragment() {
 		if (in_gap > 0.0) {
 			vec3 behind = sky_b(dir);
 			// the flap toward the light drops a wider shadow inside
-			float shade = exp(to_gap / (shadow_width * (1.0 + 0.6 * facing))) * shadow_strength;
+			float shade = exp(to_gap / (shadow_width * (1.0 + 0.6 * gap_facing_sum / weight_sum))) * shadow_strength;
 			behind *= 1.0 - min(shade, 1.0);
 			color = mix(color, behind, in_gap);
 		}

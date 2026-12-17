@@ -7,7 +7,7 @@ Each piece has its own folder with a demo scene and a README. Copy only the fold
 | Section | Piece | |
 |---|---|---|
 | [shaders](shaders/) | [Water](shaders/water/) | Stylized ocean, calm zones, floating objects with wakes and splashes, underwater look. [Guide](shaders/water/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
-| [shaders](shaders/) | [Sky tear](shaders/sky_tear/) | Draw a line on the sky: it rips along it like paper and a second sky shows through. [Guide](shaders/sky_tear/README.md#contents) |
+| [shaders](shaders/) | [Sky tear](shaders/sky_tear/) | Draw a line on the sky: it rips along it like paper and a second sky shows through. [Guide](shaders/sky_tear/README.md#contents), [download](https://github.com/BuldiDev/buldidev-godot-kit/releases) |
 | [systems](systems/) | | coming soon |
 | [tools](tools/) | | coming soon |
 
@@ -37,7 +37,9 @@ Gerstner waves, clear water, lingering crest foam, calm zones near the coast, fl
 
 [![The sky torn open, a nebula and a planet behind it](shaders/sky_tear/screenshot.jpg)](shaders/sky_tear/README.md#contents)
 
-Lines drawn across the sky, a rip that runs along each one with paper edges and flying scraps, and a second sky behind. Several tears at once, and they merge where they cross. It tears whatever sky your scene has, the second one is a built-in nebula or your own panorama, and meshes can come out of a tear. [Read the guide](shaders/sky_tear/README.md#contents).
+[![A sword thrust out of a tear in the sky and pulled back](shaders/sky_tear/sword.gif)](shaders/sky_tear/README.md#5-objects-behind-the-sky)
+
+Lines drawn across the sky, a rip that runs along each one with paper edges and flying scraps, and a second sky behind. Several tears at once, and they merge where they cross. It tears whatever sky your scene has, the second one is a built-in nebula or your own panorama, and meshes can come out of a tear. [Read the guide](shaders/sky_tear/README.md#contents) or [download the complete demo project](https://github.com/BuldiDev/buldidev-godot-kit/releases), ready to open in Godot.
 
 ## How to use
 

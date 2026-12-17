@@ -6,6 +6,8 @@ A line is drawn across the sky, the sky rips along it like a sheet of paper and 
 
 **Demo:** open `demo/demo.tscn` and press F6. Walk with WASD (Shift runs, Space jumps), look around with the right mouse button, drag with the left one to draw a line. Click on a tear to close it, R to close them all, E for a ready-made one, F to send something through the last tear and back.
 
+**Download:** in [Releases](https://github.com/BuldiDev/buldidev-godot-kit/releases), `sky-tear-x.y.z-demo-project.zip` is a complete Godot project with the demo, ready to run: import its `project.godot` and press F5.
+
 ## Contents
 
 1. [Quick start](#1-quick-start)
@@ -97,7 +99,7 @@ The colors, stars and planet of the built-in nebula are in the `Rift`'s material
 
 A mesh can live on the other side and come out of a tear.
 
-![A sword coming out of a tear, cut where it crosses the sky](behind_sky.jpg)
+![A sword thrust out of a tear, cut where it crosses the sky, and pulled back](sword.gif)
 
 The sky is treated as a sheet 150 m from the camera, all around it (`sky_distance`). `behind_sky.gdshader` hides every pixel of its mesh that is further than the sheet, unless a gap is in front of it. So the same mesh:
 
@@ -124,7 +126,13 @@ if direction != Vector3.ZERO:
 
 `last_tear_tangent()` is the way that tear runs at its middle. Lean the mesh's path that way and the part of it that is still behind the sky shows along the gap, instead of hiding behind the whole sky next to it.
 
-In the demo, `demo/demo_visitor.gd` does this with a 240 m sword (F key): it comes out point first through the middle of the tear, leaning along it, and with a tear that runs down toward the ground it ends up stuck in it.
+In the demo, `demo/demo_visitor.gd` does this with a 240 m sword (F key): it is thrust out point first through the middle of the tear, leaning along it, turning as it comes, and it stops with a jolt that shakes the camera. With a tear that runs down toward the ground it ends up stuck in it.
+
+The script moves its node and nothing else, so it sends through whatever you put under it. To change the sword for your own model, in `demo/demo.tscn`:
+
+1. Put the model under `Visitor` in place of `Sword`, with its leading end on `Visitor`'s origin and pointing along `Visitor`'s +Y.
+2. Give each of its surfaces a material with `behind_sky.gdshader`, and add those materials to `behind_materials` on the SkyTear node.
+3. On `Visitor`, set how far it comes out (`reach`), where it starts (`depth`), how much it leans (`slant`) and the feel of the thrust (`thrust_time`, `return_time`, `spin`, `recoil`, `rock`).
 
 | Setting of the material | |
 |---|---|

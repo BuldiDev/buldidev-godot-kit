@@ -14,6 +14,7 @@ extends CharacterBody3D
 
 var _pitch := 0.0
 var _looking := false
+var _pressed_at := Vector2.ZERO   # where the left button went down
 var _trauma := 0.0
 var _shake_time := 0.0
 
@@ -24,6 +25,8 @@ func _ready() -> void:
 	_pitch = _camera.rotation_degrees.x
 	if tear:
 		tear.tear_started.connect(func() -> void: _trauma = 1.0)
+	if visitor and visitor.has_signal(&"arrived"):
+		visitor.connect(&"arrived", func() -> void: _trauma = 0.8)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -32,8 +35,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_looking = event.pressed
 		elif event.button_index == MOUSE_BUTTON_LEFT and tear:
 			if event.pressed:
+				_pressed_at = event.position
 				tear.begin_stroke(_camera.project_ray_normal(event.position))
-			elif not tear.end_stroke():
+			elif not tear.end_stroke() and event.position.distance_to(_pressed_at) < 8.0:
 				# a click, not a line: close the tear under the pointer
 				tear.heal_at(_camera.project_ray_normal(event.position))
 	elif event is InputEventMouseMotion:

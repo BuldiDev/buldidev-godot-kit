@@ -25,6 +25,7 @@ extends Node3D
 ## The second sky and the look of the tears are set on this node (Skies and Look groups),
 ## which writes them into the Rift's material. Finer settings are in that material.
 
+## A line has started: the pen has moved after begin_stroke(), or tear_along() was called.
 signal stroke_started
 ## A line is complete and the paper gives way: a good moment for a camera shake or a sound.
 signal tear_started
@@ -38,6 +39,11 @@ enum State { DRAWING, WRITING, CHARGING, RIPPING, OPENING, OPEN, HEALING, RETRAC
 const MAX_TEARS := 6
 ## Points of one line the shader can read (POINTS_PER_TEAR in sky_tear.gdshader).
 const POINTS_PER_TEAR := 32
+## Longest arc between two points of the line the shader reads (degrees): a straight line gets
+## a point this often.
+const MAX_ARC := 20.0
+## The line the shader reads stays this close to the drawn one (degrees).
+const LINE_TOLERANCE := 0.03
 ## Width of the gap while the rip is still running, as a part of the full width.
 const RIP_GAP := 0.3
 ## A line too short to tear fades out in this time (s).
@@ -167,7 +173,8 @@ const FADE_TIME := 0.45
 class Tear:
 	var state: State = State.DRAWING
 	var raw := PackedVector3Array()      # the line as it was drawn
-	var points := PackedVector3Array()   # the line the shader reads: evenly spaced
+	var points := PackedVector3Array()   # the line the shader reads: few points, more where it bends
+	var along := PackedFloat32Array()    # how far along the line each of those points is (0..1)
 	var length := 0.0                    # radians
 	var rip_seed := 0.0                  # a different rip for every line
 	var time := 0.0                      # seconds in the current state
@@ -189,10 +196,14 @@ class Tear:
 		widen_from = widen
 
 	## Direction of the point at `along` (0..1) of the line.
-	func direction_at(along: float) -> Vector3:
-		var f := clampf(along, 0.0, 1.0) * (points.size() - 1)
-		var i := mini(int(f), points.size() - 2)
-		return points[i].slerp(points[i + 1], f - i).normalized()
+	func direction_at(where: float) -> Vector3:
+		where = clampf(where, 0.0, 1.0)
+		var i := 0
+		while i < points.size() - 2 and along[i + 1] < where:
+			i += 1
+		var span := along[i + 1] - along[i]
+		var k := (where - along[i]) / span if span > 0.0 else 0.0
+		return points[i].slerp(points[i + 1], clampf(k, 0.0, 1.0)).normalized()
 
 
 ## 0 closed, 1 fully open (a little above while it springs open): the widest tear.
@@ -200,6 +211,8 @@ var open_amount: float = 0.0
 
 var _tears: Array[Tear] = []   # one per slot of the shader, null where the slot is free
 var _drawing: Tear             # the one being drawn by hand, if any
+var _pen_is_down := false      # begin_stroke() was called and the pen hasn't moved yet
+var _pen_down := Vector3.ZERO  # where
 var _shred_debt := 0.0         # scraps owed, including fractions
 var _births := 0               # tears made so far
 var _material: ShaderMaterial  # of the Rift
@@ -218,24 +231,33 @@ func _ready() -> void:
 	_send()
 
 
-## Starts a line at this direction. If MAX_TEARS tears are already there, the oldest one
-## closes to make room and this line is not started.
+## Puts the pen on the sky at this direction. The line starts when the pen first moves
+## (add_stroke_point): a press and a release in the same place draw nothing and close nothing.
+## If MAX_TEARS tears are already there when it moves, the oldest one closes to make room
+## and this line is not started.
 func begin_stroke(direction: Vector3) -> void:
 	if _drawing:
 		return
-	var tear := _new_tear()
-	if tear == null:
-		return
-	tear.raw.append(direction.normalized())
-	_drawing = tear
-	stroke_started.emit()
+	_pen_down = direction.normalized()
+	_pen_is_down = true
 
 
 func add_stroke_point(direction: Vector3) -> void:
+	direction = direction.normalized()
+	if _pen_is_down:
+		if _pen_down.angle_to(direction) < deg_to_rad(point_spacing):
+			return
+		# the pen has moved: now it is a line, and it takes its place among the tears
+		_pen_is_down = false
+		var tear := _new_tear()
+		if tear == null:
+			return
+		tear.raw.append(_pen_down)
+		_drawing = tear
+		stroke_started.emit()
 	if _drawing == null:
 		return
 	var raw := _drawing.raw
-	direction = direction.normalized()
 	if raw[raw.size() - 1].angle_to(direction) < deg_to_rad(point_spacing):
 		return
 	if _line_length(raw) >= deg_to_rad(max_length):
@@ -248,6 +270,7 @@ func add_stroke_point(direction: Vector3) -> void:
 ## Ends the line. Returns true if it tears, false if it was shorter than min_length (it
 ## fades out).
 func end_stroke() -> bool:
+	_pen_is_down = false
 	if _drawing == null:
 		return false
 	var tear := _drawing
@@ -298,8 +321,10 @@ func heal_at(direction: Vector3) -> bool:
 		if tear == null or (tear.state != State.OPEN and tear.state != State.OPENING):
 			continue
 		var distance := INF
-		for p in tear.points:
-			distance = minf(distance, p.angle_to(direction))
+		for i in tear.points.size() - 1:
+			var a := tear.points[i]
+			var b := tear.points[i + 1]
+			distance = minf(distance, _arc_distance(direction, a, b, a.cross(b).normalized()))
 		# inside the gap, more or less: its half width from the line
 		if distance < _width(tear) * 1.2 and distance < nearest_distance:
 			nearest = tear
@@ -436,7 +461,6 @@ func _advance(tear: Tear, delta: float) -> bool:
 	return true
 
 
-## A tear in a free slot, or null if there is none: then the oldest open tear starts closing.
 func _newest_open() -> Tear:
 	var newest: Tear = null
 	for tear in _tears:
@@ -445,6 +469,7 @@ func _newest_open() -> Tear:
 	return newest
 
 
+## A tear in a free slot, or null if there is none: then the oldest open tear starts closing.
 func _new_tear() -> Tear:
 	for slot in MAX_TEARS:
 		if _tears[slot] == null:
@@ -464,26 +489,104 @@ func _new_tear() -> Tear:
 	return null
 
 
-## Takes a drawn line, spaces its points evenly and gets the numbers the shader needs.
+## Takes a drawn line and gets what the shader needs: the fewest points that still follow it
+## (the shader draws an arc between each two, and pays for every arc on every pixel of sky,
+## so a straight line gets very few and a bend gets more) and how far along the line each is.
 func _set_line(tear: Tear, line: PackedVector3Array) -> void:
-	tear.length = _line_length(line)
+	line = _densified(line)
 	tear.points = PackedVector3Array()
+	tear.along = PackedFloat32Array()
+	# length of the line up to each of its points
+	var walked := PackedFloat32Array()
+	walked.resize(line.size())
+	for i in range(1, line.size()):
+		walked[i] = walked[i - 1] + line[i - 1].angle_to(line[i])
+	tear.length = walked[line.size() - 1] if line.size() > 0 else 0.0
 	if line.size() < 2 or tear.length <= 0.0:
 		return
-	# a point every 3 degrees is plenty for the shader, which draws arcs between them
-	var count := clampi(int(tear.length / deg_to_rad(3.0)) + 2, 2, POINTS_PER_TEAR)
-	var segment := 0
-	var walked := 0.0   # length of the line before `segment`
-	for i in count:
-		var target := tear.length * i / (count - 1)
-		while segment < line.size() - 2 and walked + line[segment].angle_to(line[segment + 1]) < target:
-			walked += line[segment].angle_to(line[segment + 1])
-			segment += 1
-		var span := line[segment].angle_to(line[segment + 1])
-		var t := clampf((target - walked) / span, 0.0, 1.0) if span > 0.0 else 0.0
-		tear.points.append(line[segment].slerp(line[segment + 1], t).normalized())
+	for i in _key_points(line, walked):
+		tear.points.append(line[i])
+		tear.along.append(walked[i] / tear.length)
 	# from the line itself, so the same line always rips the same way
 	tear.rip_seed = fposmod(line[0].x * 91.7 + line[line.size() - 1].y * 57.3, 100.0)
+
+
+## The same line with a point at least every 2 degrees, so a long straight stretch has
+## places where it can be cut.
+func _densified(line: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for i in line.size():
+		if i > 0:
+			var pieces := ceili(line[i - 1].angle_to(line[i]) / deg_to_rad(2.0))
+			for k in range(1, pieces):
+				out.append(line[i - 1].slerp(line[i], float(k) / pieces).normalized())
+		out.append(line[i])
+	return out
+
+
+## Indices of the points of `line` to keep: both ends, then again and again the point that
+## the kept ones follow worst, until every stretch between two kept points is within
+## LINE_TOLERANCE of the line and no longer than MAX_ARC, or the shader has no more room.
+func _key_points(line: PackedVector3Array, walked: PackedFloat32Array) -> PackedInt32Array:
+	var keys := PackedInt32Array([0, line.size() - 1])
+	# for each stretch between two kept points: how much it needs cutting and where
+	var whole := _worst_point(line, walked, 0, line.size() - 1)
+	var need := PackedFloat32Array([whole.x])
+	var cut := PackedInt32Array([int(whole.y)])
+	while keys.size() < POINTS_PER_TEAR:
+		var stretch := 0
+		for i in need.size():
+			if need[i] > need[stretch]:
+				stretch = i
+		if need[stretch] <= 1.0:
+			break
+		var at := cut[stretch]
+		var before := _worst_point(line, walked, keys[stretch], at)
+		var after := _worst_point(line, walked, at, keys[stretch + 1])
+		keys.insert(stretch + 1, at)
+		need[stretch] = before.x
+		cut[stretch] = int(before.y)
+		need.insert(stretch + 1, after.x)
+		cut.insert(stretch + 1, int(after.y))
+	return keys
+
+
+## For the stretch of `line` between the points `from` and `to`, joined by one arc.
+## x = how much it needs cutting: how far the line gets from the arc, in LINE_TOLERANCEs, or
+## how long it is, in MAX_ARCs. Above 1 it does. y = the index of the point to cut it at.
+func _worst_point(line: PackedVector3Array, walked: PackedFloat32Array, from: int, to: int) -> Vector2:
+	if to - from < 2:
+		return Vector2.ZERO
+	var a := line[from]
+	var b := line[to]
+	var normal := a.cross(b).normalized()
+	var furthest := 0.0
+	var at := from + 1
+	for i in range(from + 1, to):
+		var distance := _arc_distance(line[i], a, b, normal)
+		if distance > furthest:
+			furthest = distance
+			at = i
+	var need := furthest / deg_to_rad(LINE_TOLERANCE)
+	var too_long := (walked[to] - walked[from]) / deg_to_rad(MAX_ARC)
+	if too_long > need:
+		# straight enough, but long: cut it in the middle
+		need = too_long
+		var middle := (walked[from] + walked[to]) * 0.5
+		at = from + 1
+		while at < to - 1 and walked[at] < middle:
+			at += 1
+	return Vector2(need, at)
+
+
+## Distance (radians, for small ones) from the direction p to the arc between a and b.
+## normal = a.cross(b).normalized(): zero when a and b are the same point.
+func _arc_distance(p: Vector3, a: Vector3, b: Vector3, normal: Vector3) -> float:
+	var above := p.dot(normal)
+	var on_circle := p - normal * above
+	if normal != Vector3.ZERO and a.cross(on_circle).dot(normal) >= 0.0 and on_circle.cross(b).dot(normal) >= 0.0:
+		return absf(above)
+	return minf(p.distance_to(a), p.distance_to(b))
 
 
 ## Rounds the corners of a hand-drawn line (Chaikin, twice), keeping both ends.
@@ -535,7 +638,7 @@ func _send() -> void:
 		var center := Vector3.ZERO
 		for i in count:
 			var p := tear.points[i]
-			stroke[slot * POINTS_PER_TEAR + i] = Vector4(p.x, p.y, p.z, float(i) / maxf(count - 1, 1))
+			stroke[slot * POINTS_PER_TEAR + i] = Vector4(p.x, p.y, p.z, tear.along[i])
 			center += p
 		center = center.normalized() if center.length() > 0.001 else Vector3.UP
 		var reach := 0.0

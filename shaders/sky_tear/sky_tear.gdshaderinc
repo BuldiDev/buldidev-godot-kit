@@ -79,8 +79,9 @@ void tear_arc(vec3 dir, int index, out float dist, out float along, out float ab
 // Distance from the edge of the piece of gap that one arc of tear t opens: negative inside.
 // Takes what tear_arc() found.
 // half_width: of the gap there. open: 0 where the rip hasn't arrived yet. flap: which of the
-// two flaps the pixel is on (-1 or 1).
-float tear_edge(int t, float dist, float above, float along, out float half_width, out float open, out float flap) {
+// two flaps the pixel is on (-1 or 1). across: where the pixel is between the two edges of
+// the gap, -1 on one, 0 on the rip, 1 on the other and past it: flap, without the jump.
+float tear_edge(int t, float dist, float above, float along, out float half_width, out float open, out float flap, out float across) {
 	float along_rad = along * tear_line[t].y;
 	float seed = tear_line[t].z;
 	float width = tear_line[t].w;
@@ -98,6 +99,7 @@ float tear_edge(int t, float dist, float above, float along, out float half_widt
 			* 1.5 * edge_wander * width * tips;
 	float from_rip = dist * (above < 0.0 ? -1.0 : 1.0) - wander;
 	flap = from_rip < 0.0 ? -1.0 : 1.0;
+	across = clamp(from_rip / max(half_width, 1e-5), -1.0, 1.0);
 	// where the rip hasn't arrived the edge is pushed away, or noise added to it later
 	// would open holes along the bare line
 	return abs(from_rip) - half_width + (1.0 - open) * 0.03;
@@ -125,7 +127,8 @@ float tear_gap(vec3 dir) {
 			float half_width;
 			float open;
 			float flap;
-			to_gap = min(to_gap, tear_edge(t, dist, above, along, half_width, open, flap));
+			float across;
+			to_gap = min(to_gap, tear_edge(t, dist, above, along, half_width, open, flap, across));
 		}
 	}
 	return to_gap;
