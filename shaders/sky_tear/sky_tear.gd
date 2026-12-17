@@ -43,7 +43,7 @@ const POINTS_PER_TEAR := 32
 ## a point this often.
 const MAX_ARC := 20.0
 ## The line the shader reads stays this close to the drawn one (degrees).
-const LINE_TOLERANCE := 0.03
+const LINE_TOLERANCE := 0.05
 ## Width of the gap while the rip is still running, as a part of the full width.
 const RIP_GAP := 0.3
 ## A line too short to tear fades out in this time (s).
@@ -489,9 +489,10 @@ func _new_tear() -> Tear:
 	return null
 
 
-## Takes a drawn line and gets what the shader needs: the fewest points that still follow it
-## (the shader draws an arc between each two, and pays for every arc on every pixel of sky,
-## so a straight line gets very few and a bend gets more) and how far along the line each is.
+## Takes a drawn line and gets what the shader needs: the few points that are enough to
+## follow it (the shader draws an arc between each two, and pays for every arc on every pixel
+## of sky, so a straight line gets very few and a bend gets more) and how far along the line
+## each of them is.
 func _set_line(tear: Tear, line: PackedVector3Array) -> void:
 	line = _densified(line)
 	tear.points = PackedVector3Array()
@@ -524,59 +525,69 @@ func _densified(line: PackedVector3Array) -> PackedVector3Array:
 	return out
 
 
-## Indices of the points of `line` to keep: both ends, then again and again the point that
-## the kept ones follow worst, until every stretch between two kept points is within
-## LINE_TOLERANCE of the line and no longer than MAX_ARC, or the shader has no more room.
+## Indices of the points of `line` to keep. From each kept point the next one is as far as
+## one arc can go: until the line strays more than LINE_TOLERANCE from the arc, or the arc is
+## longer than MAX_ARC. So the points already kept don't move while a line is being drawn.
+## If the line bends too much for the shader's room, it is followed less closely, evenly.
 func _key_points(line: PackedVector3Array, walked: PackedFloat32Array) -> PackedInt32Array:
-	var keys := PackedInt32Array([0, line.size() - 1])
-	# for each stretch between two kept points: how much it needs cutting and where
-	var whole := _worst_point(line, walked, 0, line.size() - 1)
-	var need := PackedFloat32Array([whole.x])
-	var cut := PackedInt32Array([int(whole.y)])
-	while keys.size() < POINTS_PER_TEAR:
-		var stretch := 0
-		for i in need.size():
-			if need[i] > need[stretch]:
-				stretch = i
-		if need[stretch] <= 1.0:
-			break
-		var at := cut[stretch]
-		var before := _worst_point(line, walked, keys[stretch], at)
-		var after := _worst_point(line, walked, at, keys[stretch + 1])
-		keys.insert(stretch + 1, at)
-		need[stretch] = before.x
-		cut[stretch] = int(before.y)
-		need.insert(stretch + 1, after.x)
-		cut.insert(stretch + 1, int(after.y))
+	var tolerance := deg_to_rad(LINE_TOLERANCE)
+	var keys := _keys_within(line, walked, tolerance)
+	for attempt in 6:
+		if keys.size() <= POINTS_PER_TEAR:
+			return keys
+		# how far a line strays from an arc grows with the square of the arc's length
+		tolerance *= 1.15 * pow(float(keys.size() - 1) / (POINTS_PER_TEAR - 1), 2.0)
+		keys = _keys_within(line, walked, tolerance)
+	# still too many: one every so many
+	var fewer := PackedInt32Array()
+	for i in POINTS_PER_TEAR:
+		fewer.append(keys[roundi(float(i) * (keys.size() - 1) / (POINTS_PER_TEAR - 1))])
+	return fewer
+
+
+func _keys_within(line: PackedVector3Array, walked: PackedFloat32Array, tolerance: float) -> PackedInt32Array:
+	var last := line.size() - 1
+	var keys := PackedInt32Array([0])
+	var from := 0
+	while from < last:
+		var good := from + 1   # an arc to the very next point always fits
+		var bad := last + 1    # the nearest point known to be too far, if any
+		# twice as far every time while it fits, then close in on the furthest point that does
+		var reach := 2
+		while from + reach <= last:
+			if _fits(line, walked, from, from + reach, tolerance):
+				good = from + reach
+				reach *= 2
+			else:
+				bad = from + reach
+				break
+		if bad > last and good < last:
+			if _fits(line, walked, from, last, tolerance):
+				good = last
+			else:
+				bad = last
+		while bad - good > 1:
+			var middle := (good + bad) / 2
+			if _fits(line, walked, from, middle, tolerance):
+				good = middle
+			else:
+				bad = middle
+		keys.append(good)
+		from = good
 	return keys
 
 
-## For the stretch of `line` between the points `from` and `to`, joined by one arc.
-## x = how much it needs cutting: how far the line gets from the arc, in LINE_TOLERANCEs, or
-## how long it is, in MAX_ARCs. Above 1 it does. y = the index of the point to cut it at.
-func _worst_point(line: PackedVector3Array, walked: PackedFloat32Array, from: int, to: int) -> Vector2:
-	if to - from < 2:
-		return Vector2.ZERO
+## True if one arc can stand for the stretch of `line` between the points `from` and `to`.
+func _fits(line: PackedVector3Array, walked: PackedFloat32Array, from: int, to: int, tolerance: float) -> bool:
+	if walked[to] - walked[from] > deg_to_rad(MAX_ARC):
+		return false
 	var a := line[from]
 	var b := line[to]
 	var normal := a.cross(b).normalized()
-	var furthest := 0.0
-	var at := from + 1
 	for i in range(from + 1, to):
-		var distance := _arc_distance(line[i], a, b, normal)
-		if distance > furthest:
-			furthest = distance
-			at = i
-	var need := furthest / deg_to_rad(LINE_TOLERANCE)
-	var too_long := (walked[to] - walked[from]) / deg_to_rad(MAX_ARC)
-	if too_long > need:
-		# straight enough, but long: cut it in the middle
-		need = too_long
-		var middle := (walked[from] + walked[to]) * 0.5
-		at = from + 1
-		while at < to - 1 and walked[at] < middle:
-			at += 1
-	return Vector2(need, at)
+		if _arc_distance(line[i], a, b, normal) > tolerance:
+			return false
+	return true
 
 
 ## Distance (radians, for small ones) from the direction p to the arc between a and b.

@@ -35,7 +35,7 @@ A line is drawn across the sky, the sky rips along it like a sheet of paper and 
 
 The node has a `Rift` child: a quad that covers the screen, drawn right in front of the far plane, so only where the sky shows. It is hidden while the sky is whole and costs nothing then. Where there is a tear it draws the second sky in the gap, and around the gap it redraws your own sky, read from the screen, dragged apart and shaded like lifted paper. Your environment, its sky material and its lighting are never touched.
 
-- **The line** is a list of directions from the camera (up to 32, joined by arcs). For every pixel the shader finds the closest point of each arc nearby.
+- **The line** is a list of directions from the camera, joined by arcs. The node keeps only the points it takes to follow what you drew: one every 20 degrees on a straight stretch, more where it bends, 32 at most. For every pixel the shader finds the closest point of each arc nearby.
 - **The gap** is the union of the pieces each arc opens, pointed at both ends. A line can curl or cross itself, and tears can cross each other: the gaps merge, with no seams.
 - **The rip** runs a little off the line, wandering left and right. Both edges come from that one wandering line, so the two flaps fit together like the halves of a torn sheet.
 - **The flaps**: each torn edge has a thin frayed band of bare paper, with fibers and a shadow. The first sky is dragged apart with the flaps and shaded as if the paper was lifting, lit from the node's `sun`.
@@ -72,7 +72,7 @@ tear.heal()                # close every tear
 tear.heal_at(direction)    # close the one at this direction
 ```
 
-Signals: `stroke_started`, `tear_started` (the paper gives way: shake the camera, play the sound), `tear_opened`, `tear_closed`. `open_amount` goes from 0 to 1 with the widest gap. `end_stroke()` returns false when the line was too short to tear, so a click can do something else (the demo closes the tear under the pointer).
+Signals: `stroke_started` (a line has started: with the mouse, when the pen first moves after `begin_stroke()`), `tear_started` (the paper gives way: shake the camera, play the sound), `tear_opened`, `tear_closed`. `open_amount` goes from 0 to 1 with the widest gap. `end_stroke()` returns false when the line was too short to tear, so a click can do something else (the demo closes the tear under the pointer).
 
 Up to 6 tears at once (`MAX_TEARS`, in both the script and the shader). A new line when all 6 are taken closes the oldest tear instead.
 
@@ -205,7 +205,7 @@ Finer settings are in the `Rift`'s material (open `sky_tear.tscn`, or turn on Ed
 ## 7. Notes and performance
 
 - The glow of the line and of the edge is HDR: turn on Glow in the environment to see it bloom.
-- With no tears the `Rift` is hidden. With tears, far from them it draws nothing; near a line it loops over that line's points, so the cost follows the size and the number of tears on screen.
+- With no tears the `Rift` is hidden. With tears, every pixel of sky that is not far from a line goes through that line's arcs, so the cost follows the number of tears on screen and how much their lines bend: a straight line is a few arcs, a curly one up to 31.
 - The tears are drawn on the screen, not in the sky itself: the scene's ambient light and reflections keep coming from your first sky, and the second sky doesn't light the scene. For a change of light, tween your own lights or environment on `tear_started`.
 - The `Rift` reads the screen, like a glass or water material does. Such materials don't see each other: through one of them the sky shows without its tears.
 - Scenery is never dragged with the flaps, only sky: near a tear, a tree in front of the sky stays where it is.

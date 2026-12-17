@@ -33,11 +33,13 @@ uniform float edge_scale = 26.0;                           // bumps of the rip p
 uniform float edge_softness = 0.0012;
 group_uniforms;
 
+// Random value for a whole number, worked out on integers. A hash made of float arithmetic
+// can give two slightly different answers for the same number, depending on how the driver
+// rearranges the sums, and the noise built on it then jumps at the edge of a cell.
 float hash11(float p) {
-	p = fract(p * 0.1031);
-	p *= p + 33.33;
-	p *= p + p;
-	return fract(p);
+	uint n = uint(int(p)) * 1597334673u;
+	n = (n ^ (n >> 16u)) * 3812015801u;
+	return float(n ^ (n >> 16u)) * (1.0 / 4294967295.0);
 }
 
 float noise1(float x) {

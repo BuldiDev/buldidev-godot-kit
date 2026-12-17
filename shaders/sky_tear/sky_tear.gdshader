@@ -73,16 +73,19 @@ uniform vec3 b_planet_light = vec3(-0.65, 0.35, 0.55);     // x right, y up, z t
 // --- noise ----------------------------------------------------------------------------------
 
 
+// Random values for whole numbers, worked out on integers like hash11() in the include, for
+// the same reason: the corner of a cell must get the same value from every cell around it,
+// or the noise shows a hard line there.
 float hash21(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
+	uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334673u;
+	return float(n) * (1.0 / 4294967295.0);
 }
 
-float hash31(vec3 p3) {
-	p3 = fract(p3 * 0.1031);
-	p3 += dot(p3, p3.zyx + 31.32);
-	return fract((p3.x + p3.y) * p3.z);
+float hash31(vec3 p) {
+	uvec3 q = uvec3(ivec3(p)) * uvec3(1597334673u, 3812015801u, 2798796415u);
+	uint n = (q.x ^ q.y ^ q.z) * 1597334673u;
+	return float(n) * (1.0 / 4294967295.0);
 }
 
 vec3 hash33(vec3 p3) {
